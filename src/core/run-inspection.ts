@@ -3,6 +3,7 @@ import { checkMissingValues } from './checks/missing-values';
 import { checkTimestamps } from './checks/timestamps';
 import { checkFlatlines } from './checks/flatlines';
 import { checkSpikes } from './checks/spikes';
+import { checkRangeBounds } from './checks/range-bounds';
 import type {
   InspectionConfig,
   InspectionReport,
@@ -90,12 +91,14 @@ export function runInspection(
   const missingFindings = checkMissingValues(series, droppedTimestampRows, csv.rowCount);
   const flatlineFindings = checkFlatlines(series, config);
   const spikeFindings = checkSpikes(series, config);
+  const rangeFindings = checkRangeBounds(series, config);
 
   const findings = [
     ...missingFindings,
     ...timestampResult.findings,
     ...flatlineFindings,
     ...spikeFindings,
+    ...rangeFindings,
   ];
 
   const highlights: RegionHighlight[] = findings.flatMap((f) => f.regions);

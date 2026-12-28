@@ -4,7 +4,10 @@ export type CheckCategory =
   | 'completeness'
   | 'timing'
   | 'stability'
-  | 'spikes';
+  | 'spikes'
+  | 'range';
+
+export type SensorPresetId = 'imu' | 'biometrics' | 'environment' | 'custom';
 
 export type FindingSeverity = 'pass' | 'info' | 'warning';
 
@@ -45,10 +48,15 @@ export interface InspectionConfig {
   flatlineMinSamples: number;
   flatlineEpsilon: number;
   spikeModifiedZThreshold: number;
+  /** Optional physical lower bound applied across selected channels. */
+  rangeMin: number | null;
+  /** Optional physical upper bound applied across selected channels. */
+  rangeMax: number | null;
+  presetId: SensorPresetId;
 }
 
 export interface RegionHighlight {
-  kind: 'gap' | 'flatline' | 'spike' | 'missing' | 'duplicate' | 'unordered';
+  kind: 'gap' | 'flatline' | 'spike' | 'missing' | 'duplicate' | 'unordered' | 'out-of-range';
   channel?: string;
   startTimeMs: number;
   endTimeMs: number;
@@ -121,4 +129,7 @@ export const DEFAULT_THRESHOLDS = {
   flatlineMinSamples: 10,
   flatlineEpsilon: 1e-6,
   spikeModifiedZThreshold: 6,
-} as const;
+  rangeMin: null as number | null,
+  rangeMax: null as number | null,
+  presetId: 'imu' as SensorPresetId,
+};

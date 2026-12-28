@@ -44,7 +44,7 @@ function drawHighlights(
     const xStartVal = h.startTimeMs / 1000;
     const xEndVal = h.endTimeMs / 1000;
 
-    if (h.kind === 'spike') {
+    if (h.kind === 'spike' || h.kind === 'out-of-range') {
       const cx = u.valToPos(xStartVal, 'x', true);
       const idx = binarySearchClosest(xSeconds, xStartVal);
       const yVal = idx >= 0 ? yValues[idx] : null;
@@ -53,7 +53,10 @@ function drawHighlights(
 
       ctx.beginPath();
       ctx.arc(cx, cy, Math.max(4, 4.5 * devicePixelRatio), 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(225, 29, 72, 0.85)';
+      ctx.fillStyle =
+        h.kind === 'out-of-range'
+          ? 'rgba(234, 88, 12, 0.9)' // orange-600
+          : 'rgba(225, 29, 72, 0.85)'; // rose-600
       ctx.fill();
       ctx.lineWidth = Math.max(1, 1.5 * devicePixelRatio);
       ctx.strokeStyle = '#ffffff';
@@ -364,6 +367,12 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
           <span className="h-2.5 w-2.5 rounded-full bg-rose-600" aria-hidden="true" />
           Spike candidate
         </span>
+        {report.highlights.some((h) => h.kind === 'out-of-range') && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-orange-600" aria-hidden="true" />
+            Out of range
+          </span>
+        )}
         <span className="inline-flex items-center gap-1.5">
           <span className="h-3 w-0.5 bg-sky-600" aria-hidden="true" />
           Duplicate ts

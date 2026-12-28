@@ -38,6 +38,10 @@ const CATEGORY_META: Record<CheckCategory, { label: string; description: string 
     label: 'Spike Candidates',
     description: 'Robust MAD outliers',
   },
+  range: {
+    label: 'Range Bounds',
+    description: 'Configured min/max limits',
+  },
 };
 
 function severityBadge(severity: FindingSeverity) {
@@ -93,7 +97,10 @@ export function FindingsPanel({ report, onFocusRegion }: FindingsPanelProps) {
     });
   };
 
-  const categories: CheckCategory[] = ['completeness', 'timing', 'stability', 'spikes'];
+  const hasRangeCheck = report.findings.some((f) => f.category === 'range');
+  const categories: CheckCategory[] = hasRangeCheck
+    ? ['completeness', 'timing', 'stability', 'spikes', 'range']
+    : ['completeness', 'timing', 'stability', 'spikes'];
   const visibleFindings =
     activeCategory === 'all'
       ? report.findings
@@ -154,7 +161,7 @@ export function FindingsPanel({ report, onFocusRegion }: FindingsPanelProps) {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className={`grid gap-3 sm:grid-cols-2 ${hasRangeCheck ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
         {categories.map((cat) => {
           const catFindings = report.findings.filter((f) => f.category === cat);
           const issueCount = catFindings.filter((f) => f.severity !== 'pass').length;

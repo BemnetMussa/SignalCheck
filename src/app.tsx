@@ -9,6 +9,7 @@ import {
 } from './core/sample-data';
 import { applySensorPreset } from './core/presets';
 import { runInspection } from './core/run-inspection';
+import { computeContinuityPercent } from './core/signal-stats';
 import { downloadHtmlReport } from './core/report-html';
 import { formatDuration, formatHz } from './shared/format';
 import {
@@ -71,6 +72,18 @@ export function App() {
 
   const issueCount = useMemo(
     () => (report ? report.findings.filter((f) => f.severity !== 'pass').length : 0),
+    [report],
+  );
+
+  const continuityPct = useMemo(
+    () =>
+      report
+        ? computeContinuityPercent(
+            report.validTimestampRows,
+            report.durationMs,
+            report.sampling.expectedHz ?? report.sampling.estimatedHz,
+          )
+        : null,
     [report],
   );
 
@@ -274,6 +287,14 @@ export function App() {
                       </strong>{' '}
                       measured
                     </span>
+                    {continuityPct !== null && (
+                      <span>
+                        <strong className="font-semibold text-slate-900">
+                          {continuityPct.toFixed(1)}%
+                        </strong>{' '}
+                        continuity
+                      </span>
+                    )}
                     <span>
                       <strong
                         className={`font-semibold ${

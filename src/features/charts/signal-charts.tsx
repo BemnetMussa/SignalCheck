@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import uPlot from 'uplot';
-import { RotateCcw } from 'lucide-react';
+import { ImageDown, RotateCcw } from 'lucide-react';
+import {
+  chooseDefaultWindowSeconds,
+  computeInstantaneousHz,
+  computeRollingStats,
+} from '../../core/signal-stats';
 import { formatTimestampLabel } from '../../core/timestamp';
 import type { InspectionReport, RegionHighlight } from '../../core/types';
 
@@ -16,6 +21,19 @@ interface SignalChartsProps {
 }
 
 type PlotMode = 'all' | 'magnitude' | string;
+type DiagnosticMode = 'sd' | 'hz';
+
+const WINDOW_OPTIONS = [
+  { label: 'Off', seconds: 0 },
+  { label: '1s', seconds: 1 },
+  { label: '2s', seconds: 2 },
+  { label: '5s', seconds: 5 },
+  { label: '10s', seconds: 10 },
+  { label: '30s', seconds: 30 },
+  { label: '1m', seconds: 60 },
+  { label: '2m', seconds: 120 },
+  { label: '5m', seconds: 300 },
+];
 
 const CHANNEL_COLORS = [
   '#0f172a', // slate-900
@@ -54,6 +72,7 @@ function drawHighlights(
   highlights: RegionHighlight[],
   xSeconds: number[],
   alignedData: (number | null)[][],
+  drawPointMarkers: boolean,
 ) {
   const ctx = u.ctx;
   const { left, top, width, height } = u.bbox;
@@ -69,6 +88,7 @@ function drawHighlights(
     const xEndVal = h.endTimeMs / 1000;
 
     if (h.kind === 'spike' || h.kind === 'out-of-range') {
+      if (!drawPointMarkers) continue;
       const targetSeriesIdx =
         visibleChannel === '__magnitude__'
           ? 1
@@ -102,11 +122,11 @@ function drawHighlights(
       ctx.save();
       ctx.beginPath();
       ctx.setLineDash(h.kind === 'unordered' ? [4 * devicePixelRatio, 3 * devicePixelRatio] : []);
-      ctx.lineWidth = Math.max(1.5, 1.5 * devicePixelRatio);
+      ctx.lineWidth = Math.max(1.25, 1.25 * devicePixelRatio);
       ctx.strokeStyle =
         h.kind === 'duplicate'
-          ? 'rgba(2, 132, 199, 0.7)'
-          : 'rgba(217, 119, 6, 0.75)';
+          ? 'rgba(2, 132, 199, 0.65)'
+          : 'rgba(217, 119, 6, 0.7)';
       ctx.moveTo(cx, top);
       ctx.lineTo(cx, top + height);
       ctx.stroke();
@@ -121,11 +141,11 @@ function drawHighlights(
     const drawX = x1 - x0 < minWidth ? (x0 + x1) / 2 - minWidth / 2 : x0;
 
     if (h.kind === 'gap') {
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
     } else if (h.kind === 'flatline') {
-      ctx.fillStyle = 'rgba(139, 92, 246, 0.22)';
+      ctx.fillStyle = 'rgba(139, 92, 246, 0.20)';
     } else {
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.26)';
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
     }
     ctx.fillRect(drawX, top, drawWidth, height);
   }
@@ -133,17 +153,41 @@ function drawHighlights(
   ctx.restore();
 }
 
+function drawHorizontalLine(u: uPlot, value: number, color: string) {
+  const ctx = u.ctx;
+  const { left, top, width, height } = u.bbox;
+  const y = u.valToPos(value, 'y', true);
+  if (y < top || y > top + height) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.setLineDash([5 * devicePixelRatio, 4 * devicePixelRatio]);
+  ctx.lineWidth = Math.max(1, 1 * devicePixelRatio);
+  ctx.strokeStyle = color;
+  ctx.moveTo(left, y);
+  ctx.lineTo(left + width, y);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function SignalCharts({ report, focusTarget, onClearFocus }: SignalChartsProps) {
   const sectionRef = useRef<HTMLElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const plotRef = useRef<uPlot | null>(null);
+  const signalContainerRef = useRef<HTMLDivElement>(null);
+  const diagContainerRef = useRef<HTMLDivElement>(null);
+  const signalPlotRef = useRef<uPlot | null>(null);
+  const diagPlotRef = useRef<uPlot | null>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
 
   const canComputeMagnitude = report.channels.length >= 2;
-  const [mode, setMode] = useState<PlotMode>('all');
+  const [mode, setMode] = useState<PlotMode>(() =>
+    report.channels.length === 3 ? 'magnitude' : 'all',
+  );
+  const [diagMode, setDiagMode] = useState<DiagnosticMode>('sd');
+  const [windowSeconds, setWindowSeconds] = useState<number>(() =>
+    chooseDefaultWindowSeconds(report.durationMs),
+  );
   const [resetTick, setResetTick] = useState(0);
 
-  // If the user clicks a channel-specific finding badge, switch focus to it only when in single-channel mode or keep 'all'.
   const effectiveMode: PlotMode =
     mode === 'magnitude' && !canComputeMagnitude
       ? 'all'
@@ -152,12 +196,25 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
         : mode;
 
   const isElapsedSeconds = report.timestampFormat === 'elapsed-s';
+  const syncKey = useMemo(
+    () => `signalcheck-figure-${report.fileName}-${report.channels.join('-')}`,
+    [report.fileName, report.channels],
+  );
+
   const xSeconds = useMemo(
     () => report.series.timestampsMs.map((ms) => ms / 1000),
     [report.series.timestampsMs],
   );
 
-  const { alignedData, seriesConfig, seriesIndexByChannel, activeChannelFilter } = useMemo(() => {
+  const effectiveWindow = windowSeconds > 0 ? windowSeconds : chooseDefaultWindowSeconds(report.durationMs);
+
+  const {
+    signalData,
+    signalSeries,
+    seriesIndexByChannel,
+    activeChannelFilter,
+    rollingStd,
+  } = useMemo(() => {
     const indexMap: Record<string, number> = {};
     const seriesOpts: uPlot.Series[] = [{ label: 'Time' }];
     const yArrays: (number | null)[][] = [];
@@ -175,46 +232,92 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
         }
         return hasValid ? Math.sqrt(sumSq) : null;
       });
+      const stats = computeRollingStats(magValues, report.series.timestampsMs, effectiveWindow);
       yArrays.push(magValues);
       seriesOpts.push({
-        label: 'Magnitude √(Σx²)',
-        stroke: '#0f172a',
-        width: 1.75,
+        label: 'Magnitude (raw)',
+        stroke: windowSeconds > 0 ? 'rgba(15, 23, 42, 0.28)' : '#0f172a',
+        width: windowSeconds > 0 ? 1 : 1.5,
         spanGaps: false,
         points: { show: false },
       });
+      if (windowSeconds > 0) {
+        yArrays.push(stats.mean);
+        seriesOpts.push({
+          label: `${windowSeconds}s mean`,
+          stroke: '#0f766e',
+          width: 2.2,
+          spanGaps: false,
+          points: { show: false },
+        });
+      }
       return {
-        alignedData: [xSeconds, ...yArrays] as (number | null)[][],
-        seriesConfig: seriesOpts,
+        signalData: [xSeconds, ...yArrays] as (number | null)[][],
+        signalSeries: seriesOpts,
         seriesIndexByChannel: indexMap,
         activeChannelFilter: '__magnitude__' as string | null,
+        rollingStd: stats.std,
       };
     }
 
     const activeChannels =
       effectiveMode === 'all' ? report.channels : [effectiveMode];
+    const showSmooth = activeChannels.length === 1 && windowSeconds > 0;
+    let stdSeries: (number | null)[] = new Array(xSeconds.length).fill(null);
 
     activeChannels.forEach((name, idx) => {
       const origIdx = Math.max(0, report.channels.indexOf(name));
-      const raw = report.series.channels[name] ?? [];
-      yArrays.push(raw.map((v) => (Number.isFinite(v) ? v : null)));
+      const raw = (report.series.channels[name] ?? []).map((v) =>
+        Number.isFinite(v) ? v : null,
+      );
+      const baseColor = CHANNEL_COLORS[origIdx % CHANNEL_COLORS.length] ?? '#0f172a';
+      yArrays.push(raw);
       indexMap[name] = idx + 1;
       seriesOpts.push({
         label: name,
-        stroke: CHANNEL_COLORS[origIdx % CHANNEL_COLORS.length] ?? '#0f172a',
-        width: activeChannels.length === 1 ? 1.75 : 1.35,
+        stroke: showSmooth ? 'rgba(15, 23, 42, 0.28)' : baseColor,
+        width: showSmooth ? 1 : 1.35,
         spanGaps: false,
         points: { show: false },
       });
+
+      if (idx === 0) {
+        const stats = computeRollingStats(raw, report.series.timestampsMs, effectiveWindow);
+        stdSeries = stats.std;
+        if (showSmooth) {
+          yArrays.push(stats.mean);
+          seriesOpts.push({
+            label: `${windowSeconds}s mean`,
+            stroke: '#0f766e',
+            width: 2.2,
+            spanGaps: false,
+            points: { show: false },
+          });
+        }
+      }
     });
 
     return {
-      alignedData: [xSeconds, ...yArrays] as (number | null)[][],
-      seriesConfig: seriesOpts,
+      signalData: [xSeconds, ...yArrays] as (number | null)[][],
+      signalSeries: seriesOpts,
       seriesIndexByChannel: indexMap,
       activeChannelFilter: effectiveMode === 'all' ? null : effectiveMode,
+      rollingStd: stdSeries,
     };
-  }, [effectiveMode, report.channels, report.series.channels, xSeconds]);
+  }, [
+    effectiveMode,
+    effectiveWindow,
+    windowSeconds,
+    report.channels,
+    report.series.channels,
+    report.series.timestampsMs,
+    xSeconds,
+  ]);
+
+  const instantHz = useMemo(
+    () => computeInstantaneousHz(report.series.timestampsMs, effectiveWindow),
+    [report.series.timestampsMs, effectiveWindow],
+  );
 
   const zoomRange = useMemo<[number, number] | null>(() => {
     const focusRegion = focusTarget?.region;
@@ -228,17 +331,99 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
     return [Math.max(minX, start - pad), Math.min(maxX, end + pad)];
   }, [focusTarget, xSeconds]);
 
+  // Mount Signal + Diagnostic synchronized uPlot instances.
   useEffect(() => {
-    const container = containerRef.current;
-    if (!container || xSeconds.length === 0) return;
+    const signalEl = signalContainerRef.current;
+    const diagEl = diagContainerRef.current;
+    if (!signalEl || !diagEl || xSeconds.length === 0) return;
 
-    const plotHeight = 300;
-    const initialWidth = Math.max(300, container.clientWidth);
-    const opts: uPlot.Options = {
+    const initialWidth = Math.max(300, signalEl.clientWidth);
+    const signalHeight = 260;
+    const diagHeight = 108;
+
+    const signalOpts: uPlot.Options = {
       width: initialWidth,
-      height: plotHeight,
-      padding: [12, 16, 4, 8],
+      height: signalHeight,
+      padding: [10, 14, 0, 8],
       cursor: {
+        sync: { key: syncKey, setSeries: true },
+        drag: { x: true, y: false },
+      },
+      legend: { show: false },
+      scales: {
+        x: { time: !isElapsedSeconds },
+        y: { auto: true },
+      },
+      axes: [
+        { show: false },
+        {
+          stroke: '#64748b',
+          grid: { stroke: '#e2e8f0', width: 1 },
+          ticks: { stroke: '#cbd5e1', width: 1 },
+          font: '11px ui-sans-serif, system-ui, sans-serif',
+          size: 56,
+        },
+      ],
+      series: signalSeries,
+      hooks: {
+        setCursor: [
+          (u) => {
+            const el = readoutRef.current;
+            if (!el) return;
+            const idx = u.cursor.idx;
+            if (idx === null || idx === undefined || idx < 0 || idx >= xSeconds.length) {
+              el.textContent = 'Hover for values · Drag to zoom';
+              return;
+            }
+            const tSec = xSeconds[idx];
+            const timeLabel =
+              tSec !== undefined ? formatTimestampLabel(tSec * 1000, report.timestampFormat) : '—';
+            const parts: string[] = [];
+            for (let s = 1; s < signalSeries.length; s += 1) {
+              const name = signalSeries[s]?.label ?? `ch${s}`;
+              const val = signalData[s]?.[idx];
+              parts.push(
+                `${name}: ${val !== null && val !== undefined && Number.isFinite(val) ? val.toFixed(3) : 'missing'}`,
+              );
+            }
+            const diagVal = diagMode === 'sd' ? rollingStd[idx] : instantHz[idx];
+            const diagLabel = diagMode === 'sd' ? 'SD' : 'Rate';
+            if (diagVal !== null && diagVal !== undefined && Number.isFinite(diagVal)) {
+              parts.push(`${diagLabel}: ${diagVal.toFixed(diagMode === 'sd' ? 3 : 1)}${diagMode === 'hz' ? ' Hz' : ''}`);
+            }
+            el.textContent = `${parts.join(' · ')}  @  ${timeLabel}`;
+          },
+        ],
+        draw: [
+          (u) => {
+            drawHighlights(
+              u,
+              activeChannelFilter,
+              seriesIndexByChannel,
+              report.highlights,
+              xSeconds,
+              signalData,
+              true,
+            );
+            if (report.config.rangeMin !== null) {
+              drawHorizontalLine(u, report.config.rangeMin, 'rgba(234, 88, 12, 0.7)');
+            }
+            if (report.config.rangeMax !== null) {
+              drawHorizontalLine(u, report.config.rangeMax, 'rgba(234, 88, 12, 0.7)');
+            }
+          },
+        ],
+      },
+    };
+
+    const diagY = diagMode === 'sd' ? rollingStd : instantHz;
+    const diagColor = diagMode === 'sd' ? '#6d28d9' : '#0369a1';
+    const diagOpts: uPlot.Options = {
+      width: initialWidth,
+      height: diagHeight,
+      padding: [6, 14, 2, 8],
+      cursor: {
+        sync: { key: syncKey, setSeries: true },
         drag: { x: true, y: false },
       },
       legend: { show: false },
@@ -257,35 +442,25 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
           stroke: '#64748b',
           grid: { stroke: '#f1f5f9', width: 1 },
           ticks: { stroke: '#cbd5e1', width: 1 },
-          font: '11px ui-sans-serif, system-ui, sans-serif',
-          size: 54,
+          font: '10px ui-sans-serif, system-ui, sans-serif',
+          size: 56,
         },
       ],
-      series: seriesConfig,
+      series: [
+        { label: 'Time' },
+        {
+          label: diagMode === 'sd' ? 'Rolling SD' : 'Instant Hz',
+          stroke: diagColor,
+          width: 1.5,
+          fill:
+            diagMode === 'sd'
+              ? 'rgba(109, 40, 217, 0.08)'
+              : 'rgba(3, 105, 161, 0.08)',
+          spanGaps: false,
+          points: { show: false },
+        },
+      ],
       hooks: {
-        setCursor: [
-          (u) => {
-            const el = readoutRef.current;
-            if (!el) return;
-            const idx = u.cursor.idx;
-            if (idx === null || idx === undefined || idx < 0 || idx >= xSeconds.length) {
-              el.textContent = 'Hover for values · Drag to zoom';
-              return;
-            }
-            const tSec = xSeconds[idx];
-            const timeLabel =
-              tSec !== undefined ? formatTimestampLabel(tSec * 1000, report.timestampFormat) : '—';
-            const parts: string[] = [];
-            for (let s = 1; s < seriesConfig.length; s += 1) {
-              const name = seriesConfig[s]?.label ?? `ch${s}`;
-              const val = alignedData[s]?.[idx];
-              parts.push(
-                `${name}: ${val !== null && val !== undefined && Number.isFinite(val) ? val.toFixed(3) : 'missing'}`,
-              );
-            }
-            el.textContent = `${parts.join('  ·  ')}  @  ${timeLabel}`;
-          },
-        ],
         draw: [
           (u) => {
             drawHighlights(
@@ -294,51 +469,68 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
               seriesIndexByChannel,
               report.highlights,
               xSeconds,
-              alignedData,
+              signalData,
+              false,
             );
+            if (diagMode === 'hz' && report.sampling.expectedHz !== null) {
+              drawHorizontalLine(
+                u,
+                report.sampling.expectedHz,
+                'rgba(15, 23, 42, 0.45)',
+              );
+            }
           },
         ],
       },
     };
 
-    const plot = new uPlot(opts, alignedData as uPlot.AlignedData, container);
-    plotRef.current = plot;
+    const signalPlot = new uPlot(signalOpts, signalData as uPlot.AlignedData, signalEl);
+    const diagPlot = new uPlot(diagOpts, [xSeconds, diagY] as uPlot.AlignedData, diagEl);
+    signalPlotRef.current = signalPlot;
+    diagPlotRef.current = diagPlot;
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
-      if (!entry || !plotRef.current) return;
+      if (!entry) return;
       const nextWidth = Math.max(300, Math.floor(entry.contentRect.width));
-      plotRef.current.setSize({ width: nextWidth, height: plotHeight });
+      signalPlotRef.current?.setSize({ width: nextWidth, height: signalHeight });
+      diagPlotRef.current?.setSize({ width: nextWidth, height: diagHeight });
     });
-    observer.observe(container);
+    observer.observe(signalEl);
 
     return () => {
       observer.disconnect();
-      plot.destroy();
-      plotRef.current = null;
+      signalPlot.destroy();
+      diagPlot.destroy();
+      signalPlotRef.current = null;
+      diagPlotRef.current = null;
     };
   }, [
-    alignedData,
-    seriesConfig,
+    signalData,
+    signalSeries,
     seriesIndexByChannel,
     activeChannelFilter,
     report.highlights,
+    report.config.rangeMin,
+    report.config.rangeMax,
+    report.sampling.expectedHz,
     report.timestampFormat,
+    diagMode,
+    rollingStd,
+    instantHz,
     isElapsedSeconds,
+    syncKey,
     xSeconds,
   ]);
 
   useEffect(() => {
-    const plot = plotRef.current;
-    if (!plot || xSeconds.length === 0) return;
+    const sPlot = signalPlotRef.current;
+    const dPlot = diagPlotRef.current;
+    if (!sPlot || !dPlot || xSeconds.length === 0) return;
 
-    if (zoomRange) {
-      plot.setScale('x', { min: zoomRange[0], max: zoomRange[1] });
-    } else {
-      const min = xSeconds[0] ?? 0;
-      const max = xSeconds[xSeconds.length - 1] ?? 1;
-      plot.setScale('x', { min, max });
-    }
+    const range = zoomRange ?? [xSeconds[0] ?? 0, xSeconds[xSeconds.length - 1] ?? 1];
+    sPlot.setScale('x', { min: range[0], max: range[1] });
+    dPlot.setScale('x', { min: range[0], max: range[1] });
   }, [zoomRange, resetTick, xSeconds]);
 
   useEffect(() => {
@@ -346,6 +538,64 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
       sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [focusTarget]);
+
+  const handleExportPng = () => {
+    const sCanvas = signalPlotRef.current?.ctx.canvas;
+    const dCanvas = diagPlotRef.current?.ctx.canvas;
+    if (!sCanvas || !dCanvas) return;
+
+    const pad = 32;
+    const headerH = 56;
+    const gapH = 26;
+    const outW = Math.max(sCanvas.width, dCanvas.width) + pad * 2;
+    const outH = headerH + sCanvas.height + gapH + dCanvas.height + pad;
+
+    const out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, outW, outH);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 24px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText(`SignalCheck QC — ${report.fileName}`, pad, 34);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '16px ui-sans-serif, system-ui, sans-serif';
+    const modeLabel =
+      effectiveMode === 'magnitude'
+        ? 'Vector Magnitude √(Σx²)'
+        : effectiveMode === 'all'
+          ? report.channels.join(', ')
+          : effectiveMode;
+    const smoothLabel = windowSeconds > 0 ? ` · ${windowSeconds}s rolling mean` : '';
+    ctx.fillText(
+      `View: ${modeLabel}${smoothLabel} · Diagnostic: ${diagMode === 'sd' ? 'Rolling SD' : 'Instant rate (Hz)'}`,
+      pad,
+      54,
+    );
+
+    ctx.drawImage(sCanvas, pad, headerH);
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 14px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText(
+      diagMode === 'sd'
+        ? `Rolling SD (${effectiveWindow}s window)`
+        : `Instantaneous sampling rate (Hz, ${effectiveWindow}s window)`,
+      pad,
+      headerH + sCanvas.height + 18,
+    );
+    ctx.drawImage(dCanvas, pad, headerH + sCanvas.height + gapH);
+
+    const link = document.createElement('a');
+    const safeName = report.fileName.replace(/\.csv$/i, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
+    link.download = `${safeName || 'signalcheck'}-qc-figure.png`;
+    link.href = out.toDataURL('image/png');
+    link.click();
+  };
 
   if (xSeconds.length === 0) return null;
 
@@ -356,6 +606,20 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          {canComputeMagnitude && (
+            <button
+              type="button"
+              onClick={() => setMode('magnitude')}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                effectiveMode === 'magnitude'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              Magnitude
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setMode('all')}
@@ -367,20 +631,6 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
           >
             All ({report.channels.length})
           </button>
-
-          {canComputeMagnitude && (
-            <button
-              type="button"
-              onClick={() => setMode('magnitude')}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                effectiveMode === 'magnitude'
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              Magnitude √(Σx²)
-            </button>
-          )}
 
           {report.channels.map((name, idx) => {
             const isSelected = effectiveMode === name;
@@ -410,17 +660,43 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            onClearFocus?.();
-            setResetTick((t) => t + 1);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-        >
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          Reset zoom
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+            <span>Smooth</span>
+            <select
+              value={windowSeconds}
+              onChange={(e) => setWindowSeconds(Number(e.target.value))}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800"
+            >
+              {WINDOW_OPTIONS.map((opt) => (
+                <option key={opt.seconds} value={opt.seconds}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClearFocus?.();
+              setResetTick((t) => t + 1);
+            }}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+            Reset
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPng}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            <ImageDown className="h-3 w-3" aria-hidden="true" />
+            PNG
+          </button>
+        </div>
       </div>
 
       <div className="flex items-center justify-between gap-2 px-1">
@@ -430,14 +706,50 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
         >
           Hover for values · Drag to zoom
         </span>
-        {report.highlights.length > 0 && (
-          <span className="shrink-0 text-[11px] text-slate-400">
-            Overlays match quality timeline above
+        {windowSeconds > 0 && effectiveMode !== 'all' && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-teal-800">
+            <span className="h-0.5 w-3.5 bg-teal-700" aria-hidden="true" />
+            {windowSeconds}s rolling mean
           </span>
         )}
       </div>
 
-      <div ref={containerRef} className="w-full" />
+      <div ref={signalContainerRef} className="w-full" />
+
+      <div className="border-t border-slate-100 pt-2">
+        <div className="mb-1 flex items-center justify-between px-1">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDiagMode('sd')}
+              className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                diagMode === 'sd'
+                  ? 'bg-violet-100 text-violet-900'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+              }`}
+            >
+              Rolling SD ({effectiveWindow}s)
+            </button>
+            <button
+              type="button"
+              onClick={() => setDiagMode('hz')}
+              className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                diagMode === 'hz'
+                  ? 'bg-sky-100 text-sky-900'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+              }`}
+            >
+              Instant rate Hz ({effectiveWindow}s)
+            </button>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            {diagMode === 'sd'
+              ? 'Flat near 0 = idle / non-wear candidate'
+              : 'Dips = OS throttling / packet loss'}
+          </span>
+        </div>
+        <div ref={diagContainerRef} className="w-full" />
+      </div>
     </section>
   );
 }

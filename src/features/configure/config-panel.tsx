@@ -1,5 +1,12 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronUp, FileSpreadsheet, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  FileSpreadsheet,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { detectTimestampFormat } from '../../core/timestamp';
 import { formatBytes, formatHz } from '../../shared/format';
 import type {
   ColumnProfile,
@@ -24,6 +31,24 @@ const TIMESTAMP_FORMAT_LABELS: Record<TimestampFormat, string> = {
   unknown: 'Unknown / select manually',
 };
 
+interface ThresholdDrafts {
+  gapFactor: string;
+  jitterCvThreshold: string;
+  flatlineMinSamples: string;
+  flatlineEpsilon: string;
+  spikeModifiedZThreshold: string;
+}
+
+function toDrafts(config: InspectionConfig): ThresholdDrafts {
+  return {
+    gapFactor: String(config.gapFactor),
+    jitterCvThreshold: String(config.jitterCvThreshold),
+    flatlineMinSamples: String(config.flatlineMinSamples),
+    flatlineEpsilon: String(config.flatlineEpsilon),
+    spikeModifiedZThreshold: String(config.spikeModifiedZThreshold),
+  };
+}
+
 export function ConfigPanel({
   csv,
   profiles,
@@ -32,14 +57,68 @@ export function ConfigPanel({
   onConfigChange,
 }: ConfigPanelProps) {
   const [showThresholds, setShowThresholds] = useState(false);
+  const [drafts, setDrafts] = useState<ThresholdDrafts>(() => toDrafts(config));
+
+  useEffect(() => {
+    setDrafts(toDrafts(config));
+  }, [
+    config.gapFactor,
+    config.jitterCvThreshold,
+    config.flatlineMinSamples,
+    config.flatlineEpsilon,
+    config.spikeModifiedZThreshold,
+  ]);
 
   const toggleChannel = (index: number) => {
     const exists = config.channelIndices.includes(index);
+    if (exists && config.channelIndices.length === 1) {
+      return;
+    }
     const next = exists
       ? config.channelIndices.filter((i) => i !== index)
       : [...config.channelIndices, index].sort((a, b) => a - b);
-    if (next.length === 0) return;
     onConfigChange({ ...config, channelIndices: next });
+  };
+
+  const handleTimestampColumnChange = (nextIndex: number) => {
+    const samples = csv.rows.slice(0, 200).map((row) => row[nextIndex] ?? '');
+    const detected = detectTimestampFormat(samples);
+
+    let nextChannels = config.channelIndices.filter((i) => i !== nextIndex);
+    if (nextChannels.length === 0) {
+      const candidate =
+        profiles.find((p) => p.index !== nextIndex && p.isLikelyNumeric)?.index ??
+        profiles.find((p) => p.index !== nextIndex)?.index;
+      if (candidate !== undefined) {
+        nextChannels = [candidate];
+      }
+    }
+
+    onConfigChange({
+      ...config,
+      timestampColumnIndex: nextIndex,
+      timestampFormat: detected.format,
+      channelIndices: nextChannels,
+    });
+  };
+
+  const updateThreshold = (
+    key: keyof ThresholdDrafts,
+    raw: string,
+    validate: (value: number) => number | null,
+  ) => {
+    setDrafts((prev) => ({ ...prev, [key]: raw }));
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    const parsed = Number(trimmed);
+    const valid = Number.isFinite(parsed) ? validate(parsed) : null;
+    if (valid !== null) {
+      onConfigChange({ ...config, [key]: valid });
+    }
+  };
+
+  const resetDraft = (key: keyof ThresholdDrafts) => {
+    setDrafts((prev) => ({ ...prev, [key]: String(config[key]) }));
   };
 
   return (
@@ -71,20 +150,29 @@ export function ConfigPanel({
         </button>
       </div>
 
+      {csv.warnings.length > 0 && (
+        <div
+          role="status"
+          className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+        >
+          <div className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+            CSV parser warnings ({csv.warnings.length})
+          </div>
+          <ul className="mt-1 list-inside list-disc space-y-0.5 text-amber-800">
+            {csv.warnings.slice(0, 5).map((warning, idx) => (
+              <li key={idx}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         <label className="block space-y-1">
           <span className="text-xs font-medium text-slate-700">Timestamp column</span>
           <select
             value={config.timestampColumnIndex}
-            onChange={(e) => {
-              const nextIndex = Number(e.target.value);
-              const nextChannels = config.channelIndices.filter((i) => i !== nextIndex);
-              onConfigChange({
-                ...config,
-                timestampColumnIndex: nextIndex,
-                channelIndices: nextChannels.length > 0 ? nextChannels : config.channelIndices,
-              });
-            }}
+            onChange={(e) => handleTimestampColumnChange(Number(e.target.value))}
             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           >
             {csv.headers.map((header, idx) => (
@@ -142,20 +230,34 @@ export function ConfigPanel({
       </div>
 
       <div className="mt-4 space-y-1.5">
-        <span className="block text-xs font-medium text-slate-700">Sensor channels</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="block text-xs font-medium text-slate-700">Sensor channels</span>
+          {config.channelIndices.length === 1 && (
+            <span className="text-[11px] text-slate-400">
+              At least one channel must stay selected
+            </span>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           {profiles
             .filter((p) => p.index !== config.timestampColumnIndex)
             .map((profile) => {
               const isSelected = config.channelIndices.includes(profile.index);
+              const isOnlySelected = isSelected && config.channelIndices.length === 1;
               return (
                 <button
                   key={profile.name + profile.index}
                   type="button"
+                  disabled={isOnlySelected}
+                  title={
+                    isOnlySelected
+                      ? 'At least one sensor channel must stay selected'
+                      : undefined
+                  }
                   onClick={() => toggleChannel(profile.index)}
                   className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                     isSelected
-                      ? 'border-slate-900 bg-slate-900 text-white'
+                      ? 'border-slate-900 bg-slate-900 text-white disabled:cursor-not-allowed disabled:opacity-80'
                       : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
                   }`}
                 >
@@ -177,13 +279,11 @@ export function ConfigPanel({
               type="number"
               min="1.1"
               step="0.5"
-              value={config.gapFactor}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 1) {
-                  onConfigChange({ ...config, gapFactor: v });
-                }
-              }}
+              value={drafts.gapFactor}
+              onChange={(e) =>
+                updateThreshold('gapFactor', e.target.value, (v) => (v > 1 ? v : null))
+              }
+              onBlur={() => resetDraft('gapFactor')}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
             />
           </label>
@@ -195,13 +295,11 @@ export function ConfigPanel({
               min="0.05"
               max="2"
               step="0.05"
-              value={config.jitterCvThreshold}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 0) {
-                  onConfigChange({ ...config, jitterCvThreshold: v });
-                }
-              }}
+              value={drafts.jitterCvThreshold}
+              onChange={(e) =>
+                updateThreshold('jitterCvThreshold', e.target.value, (v) => (v > 0 ? v : null))
+              }
+              onBlur={() => resetDraft('jitterCvThreshold')}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
             />
           </label>
@@ -212,13 +310,14 @@ export function ConfigPanel({
               type="number"
               min="2"
               step="1"
-              value={config.flatlineMinSamples}
-              onChange={(e) => {
-                const v = Math.round(Number(e.target.value));
-                if (Number.isFinite(v) && v >= 2) {
-                  onConfigChange({ ...config, flatlineMinSamples: v });
-                }
-              }}
+              value={drafts.flatlineMinSamples}
+              onChange={(e) =>
+                updateThreshold('flatlineMinSamples', e.target.value, (v) => {
+                  const rounded = Math.round(v);
+                  return rounded >= 2 ? rounded : null;
+                })
+              }
+              onBlur={() => resetDraft('flatlineMinSamples')}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
             />
           </label>
@@ -229,13 +328,11 @@ export function ConfigPanel({
               type="number"
               min="0"
               step="0.0001"
-              value={config.flatlineEpsilon}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 0) {
-                  onConfigChange({ ...config, flatlineEpsilon: v });
-                }
-              }}
+              value={drafts.flatlineEpsilon}
+              onChange={(e) =>
+                updateThreshold('flatlineEpsilon', e.target.value, (v) => (v >= 0 ? v : null))
+              }
+              onBlur={() => resetDraft('flatlineEpsilon')}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
             />
           </label>
@@ -246,13 +343,13 @@ export function ConfigPanel({
               type="number"
               min="2"
               step="0.5"
-              value={config.spikeModifiedZThreshold}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 0) {
-                  onConfigChange({ ...config, spikeModifiedZThreshold: v });
-                }
-              }}
+              value={drafts.spikeModifiedZThreshold}
+              onChange={(e) =>
+                updateThreshold('spikeModifiedZThreshold', e.target.value, (v) =>
+                  v > 0 ? v : null,
+                )
+              }
+              onBlur={() => resetDraft('spikeModifiedZThreshold')}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
             />
           </label>

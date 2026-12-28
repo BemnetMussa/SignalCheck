@@ -170,6 +170,16 @@ export function App() {
               onConfigChange={setConfig}
             />
 
+            {csv.fileSizeBytes > 30 * 1024 * 1024 && (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              >
+                This CSV is over 30 MB. Inspection runs on the main browser thread, so
+                re-configuring thresholds or zooming may feel slower than usual.
+              </div>
+            )}
+
             {config.timestampFormat === 'unknown' && (
               <div
                 role="alert"

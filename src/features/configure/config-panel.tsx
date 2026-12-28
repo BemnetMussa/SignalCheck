@@ -5,6 +5,7 @@ import {
   ChevronUp,
   FileSpreadsheet,
   SlidersHorizontal,
+  Table2,
 } from 'lucide-react';
 import { detectTimestampFormat } from '../../core/timestamp';
 import { formatBytes, formatHz } from '../../shared/format';
@@ -57,6 +58,7 @@ export function ConfigPanel({
   onConfigChange,
 }: ConfigPanelProps) {
   const [showThresholds, setShowThresholds] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   const [drafts, setDrafts] = useState<ThresholdDrafts>(() => toDrafts(config));
 
   useEffect(() => {
@@ -135,19 +137,35 @@ export function ConfigPanel({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowThresholds((prev) => !prev)}
-          className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 sm:self-auto"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-          Thresholds
-          {showThresholds ? (
-            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setShowPreview((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Preview rows
+            {showPreview ? (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowThresholds((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            Thresholds
+            {showThresholds ? (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
       {csv.warnings.length > 0 && (
@@ -270,6 +288,57 @@ export function ConfigPanel({
             })}
         </div>
       </div>
+
+      {showPreview && (
+        <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+            <thead className="bg-slate-50 text-slate-600">
+              <tr>
+                <th className="px-3 py-2 font-medium text-slate-400">Row</th>
+                {csv.headers.map((header, idx) => {
+                  const isTs = idx === config.timestampColumnIndex;
+                  const isChannel = config.channelIndices.includes(idx);
+                  return (
+                    <th key={header + idx} className="whitespace-nowrap px-3 py-2 font-semibold">
+                      <span>{header}</span>
+                      {isTs && (
+                        <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+                          time
+                        </span>
+                      )}
+                      {!isTs && isChannel && (
+                        <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                          channel
+                        </span>
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white font-mono text-[11px] text-slate-700">
+              {csv.rows.slice(0, 5).map((row, rowIdx) => (
+                <tr key={rowIdx}>
+                  <td className="px-3 py-1.5 text-slate-400">{rowIdx + 2}</td>
+                  {csv.headers.map((_, colIdx) => (
+                    <td key={colIdx} className="whitespace-nowrap px-3 py-1.5">
+                      {row[colIdx] === '' ? (
+                        <span className="italic text-slate-300">empty</span>
+                      ) : (
+                        row[colIdx]
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500">
+            Showing first {Math.min(5, csv.rows.length)} of {csv.rowCount.toLocaleString()} raw
+            data rows (unmodified).
+          </p>
+        </div>
+      )}
 
       {showThresholds && (
         <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-5">

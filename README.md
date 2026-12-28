@@ -8,6 +8,8 @@
 
 Drop a CSV file, confirm the timestamp column and sensor channels, and immediately see whether your recording is usable for analysis or machine learning — **no scripts, no install, and zero data uploads.**
 
+**Live app (zero install):** https://bemnetmussa.github.io/SignalCheck/ *(enable GitHub Pages in repo Settings → Pages → Source: GitHub Actions if not yet live)*
+
 ---
 
 ## Why SignalCheck?
@@ -38,8 +40,9 @@ There is no backend server, no database, and no telemetry. Your participant or d
 | **Timing & Sampling** | Duplicate timestamps | Counts `Δt = 0` pairs on sorted timeline | Signals logging glitches/retransmits and biases rate estimates |
 | **Timing & Sampling** | Missing intervals (gaps) | Flags `Δt > gapFactor × expectedPeriod` (default `2.5×`) | Breaks continuous-time assumptions in sliding windows |
 | **Timing & Sampling** | Sampling rate & jitter | Compares median rate against optional expected Hz + non-gap CV | Detects mismatched rates and irregular phone OS scheduling |
-| **Signal Stability** | Flatlined channels | Flags `N+` consecutive samples within `±epsilon` of anchor (default `10`, `±1e-6`) | Catches frozen sensor buffers, saturation, or repeated cached reads |
+| **Signal Stability** | Flatlined channels | Flags `N+` consecutive samples within `±epsilon` of anchor (preset-aware; default `10`, `±1e-6`) | Catches frozen sensor buffers, saturation, or repeated cached reads |
 | **Spike Candidates** | Extreme values | Robust Modified Z-score via MAD (`0.6745 × (x − median) / MAD`, default `|Mz| > 6`, guarded for `MAD = 0`) | Highlights glitches or high-impact events for human review |
+| **Range Bounds** *(optional)* | Out-of-range values | Checks finite values against user/preset min & max bounds (e.g., `30–220 bpm` for heart rate) | Catches sentinel dropouts (`0`, `-1`), encoding glitches, or wrong units |
 
 > **Note on unordered data:** When backwards timestamps are detected, SignalCheck reports them on the raw file order, then runs gap, flatline, and spike checks on an in-memory chronologically sorted view (your CSV is never mutated) and explicitly discloses that in the finding.
 
@@ -58,9 +61,10 @@ There is no backend server, no database, and no telemetry. Your participant or d
 
 ## Sample Data
 
-Two deterministic 50 Hz 3-axis accelerometer CSVs are included so you can try SignalCheck immediately (either via the built-in demo buttons in the app or by uploading the files from `sample-data/`):
+Three deterministic CSVs are included so you can try SignalCheck immediately (either via the built-in demo buttons in the app or by uploading the files from `sample-data/`):
 
-- [`sample-data/messy-accel-50hz.csv`](./sample-data/messy-accel-50hz.csv) — 2,003 rows with deliberately injected missing values, `NaN`/`ERR` entries, duplicate timestamps, unordered rows, a 2.4 s gap, sampling jitter, a flatline on `acc_z`, and extreme spikes.
+- [`sample-data/messy-accel-50hz.csv`](./sample-data/messy-accel-50hz.csv) — 2,003-row 50 Hz 3-axis accelerometer recording with missing values, `NaN`/`ERR` entries, duplicate & unordered timestamps, a 2.4 s gap, sampling jitter, a flatline on `acc_z`, and extreme spikes.
+- [`sample-data/messy-heart-rate-1hz.csv`](./sample-data/messy-heart-rate-1hz.csv) — 600-row 1 Hz wearable heart-rate & skin temperature recording showing a normal short plateau (ignored by the **Heart rate / Biometrics** preset), a 75 s frozen reading, a 25 s gap, missing values, and out-of-range values (`0`, `248`).
 - [`sample-data/clean-accel-50hz.csv`](./sample-data/clean-accel-50hz.csv) — 1,500-row clean reference recording.
 
 ---

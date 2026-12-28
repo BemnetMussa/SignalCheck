@@ -1,41 +1,174 @@
-import { Activity, ShieldCheck } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Activity, RotateCcw, ShieldCheck } from 'lucide-react';
+import { parseCsvFile, parseCsvString, profileColumns } from './core/csv-parser';
+import { detectTimestampColumn } from './core/timestamp';
+import { generateCleanAccelCsv, generateMessyAccelCsv } from './core/sample-data';
+import { runInspection } from './core/run-inspection';
+import {
+  DEFAULT_THRESHOLDS,
+  type InspectionConfig,
+  type ParsedCsvData,
+} from './core/types';
+import { UploadPanel } from './features/upload/upload-panel';
+import { ConfigPanel } from './features/configure/config-panel';
+import { FindingsPanel } from './features/findings/findings-panel';
+
+function buildInitialConfig(csv: ParsedCsvData): InspectionConfig {
+  const profiles = profileColumns(csv.headers, csv.rows);
+  const detectedTs = detectTimestampColumn(csv.headers, csv.rows);
+  const timestampColumnIndex = detectedTs?.columnIndex ?? 0;
+  const timestampFormat = detectedTs?.format ?? 'unknown';
+
+  const numericChannels = profiles
+    .filter((p) => p.index !== timestampColumnIndex && p.isLikelyNumeric)
+    .map((p) => p.index);
+
+  const fallbackChannels = profiles
+    .filter((p) => p.index !== timestampColumnIndex)
+    .slice(0, 3)
+    .map((p) => p.index);
+
+  return {
+    timestampColumnIndex,
+    timestampFormat,
+    channelIndices: numericChannels.length > 0 ? numericChannels : fallbackChannels,
+    expectedHz: null,
+    ...DEFAULT_THRESHOLDS,
+  };
+}
 
 export function App() {
+  const [csv, setCsv] = useState<ParsedCsvData | null>(null);
+  const [config, setConfig] = useState<InspectionConfig | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const profiles = useMemo(
+    () => (csv ? profileColumns(csv.headers, csv.rows) : []),
+    [csv],
+  );
+
+  const report = useMemo(() => {
+    if (!csv || !config) return null;
+    if (config.channelIndices.length === 0) return null;
+    return runInspection(csv, config);
+  }, [csv, config]);
+
+  const handleLoadParsed = (parsed: ParsedCsvData) => {
+    const initialConfig = buildInitialConfig(parsed);
+    setCsv(parsed);
+    setConfig(initialConfig);
+    setError(null);
+  };
+
+  const handleFileSelected = async (file: File) => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const parsed = await parseCsvFile(file);
+      handleLoadParsed(parsed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to parse CSV file.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleLoadDemo = (kind: 'messy' | 'clean') => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const raw = kind === 'messy' ? generateMessyAccelCsv() : generateCleanAccelCsv();
+      const fileName = kind === 'messy' ? 'messy-accel-50hz.csv' : 'clean-accel-50hz.csv';
+      const parsed = parseCsvString(raw, fileName);
+      const initialConfig = buildInitialConfig(parsed);
+      initialConfig.expectedHz = 50;
+      setCsv(parsed);
+      setConfig(initialConfig);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load demo dataset.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleReset = () => {
+    setCsv(null);
+    setConfig(null);
+    setError(null);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white">
-              <Activity className="h-5 w-5" aria-hidden="true" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white">
+              <Activity className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-base font-semibold tracking-tight text-slate-900">
+              <h1 className="text-sm font-semibold tracking-tight text-slate-900">
                 SignalCheck
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11px] text-slate-500">
                 Sensor Data Quality Inspector
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>100% local · no uploads</span>
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 sm:flex">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>100% local · no uploads</span>
+            </div>
+
+            {csv && (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                New CSV
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">
-            Project scaffold ready
-          </h2>
-          <p className="mx-auto mt-2 max-w-lg text-sm text-slate-600">
-            Upload, column configuration, quality checks, interactive uPlot signal charts,
-            and HTML report export will be built in the next milestones.
-          </p>
-        </div>
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+        {!csv || !config ? (
+          <UploadPanel
+            isLoading={isLoading}
+            error={error}
+            onFileSelected={handleFileSelected}
+            onLoadDemo={handleLoadDemo}
+          />
+        ) : (
+          <>
+            <ConfigPanel
+              csv={csv}
+              profiles={profiles}
+              config={config}
+              estimatedHz={report?.sampling.estimatedHz ?? null}
+              onConfigChange={setConfig}
+            />
+
+            {config.timestampFormat === 'unknown' && (
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              >
+                Could not auto-detect the timestamp format. Choose the right format in the
+                dropdown above to inspect timing and signals.
+              </div>
+            )}
+
+            {report && config.timestampFormat !== 'unknown' && (
+              <FindingsPanel report={report} />
+            )}
+          </>
+        )}
       </main>
     </div>
   );

@@ -8,9 +8,11 @@ import {
   DEFAULT_THRESHOLDS,
   type InspectionConfig,
   type ParsedCsvData,
+  type RegionHighlight,
 } from './core/types';
 import { UploadPanel } from './features/upload/upload-panel';
 import { ConfigPanel } from './features/configure/config-panel';
+import { SignalCharts } from './features/charts/signal-charts';
 import { FindingsPanel } from './features/findings/findings-panel';
 
 function buildInitialConfig(csv: ParsedCsvData): InspectionConfig {
@@ -40,6 +42,7 @@ function buildInitialConfig(csv: ParsedCsvData): InspectionConfig {
 export function App() {
   const [csv, setCsv] = useState<ParsedCsvData | null>(null);
   const [config, setConfig] = useState<InspectionConfig | null>(null);
+  const [focusRegion, setFocusRegion] = useState<RegionHighlight | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,6 +98,7 @@ export function App() {
   const handleReset = () => {
     setCsv(null);
     setConfig(null);
+    setFocusRegion(null);
     setError(null);
   };
 
@@ -165,7 +169,17 @@ export function App() {
             )}
 
             {report && config.timestampFormat !== 'unknown' && (
-              <FindingsPanel report={report} />
+              <>
+                <SignalCharts
+                  report={report}
+                  focusRegion={focusRegion}
+                  onClearFocus={() => setFocusRegion(null)}
+                />
+                <FindingsPanel
+                  report={report}
+                  onFocusRegion={(region) => setFocusRegion(region)}
+                />
+              </>
             )}
           </>
         )}

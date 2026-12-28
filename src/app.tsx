@@ -188,6 +188,7 @@ export function App() {
                   onClearFocus={() => setFocusTarget(null)}
                 />
                 <FindingsPanel
+                  key={`${report.fileName}-${report.channels.join(',')}`}
                   report={report}
                   onFocusRegion={(region: RegionHighlight) =>
                     setFocusTarget({ region, nonce: Date.now() })

@@ -34,14 +34,23 @@ export function checkTimestamps(
   // 1. Check unordered timestamps on raw file order.
   let unorderedCount = 0;
   const unorderedExamples: string[] = [];
+  const unorderedRegions: RegionHighlight[] = [];
   for (let i = 1; i < rawTimestampsMs.length; i += 1) {
     const prev = rawTimestampsMs[i - 1];
     const curr = rawTimestampsMs[i];
     if (prev !== undefined && curr !== undefined && curr < prev) {
       unorderedCount += 1;
+      const prevRow = rawSourceRows[i - 1] ?? i;
+      const currRow = rawSourceRows[i] ?? i + 1;
+      unorderedRegions.push({
+        kind: 'unordered',
+        startTimeMs: curr,
+        endTimeMs: prev,
+        startRow: currRow,
+        endRow: prevRow,
+        label: `Unordered: row ${currRow}`,
+      });
       if (unorderedExamples.length < 5) {
-        const prevRow = rawSourceRows[i - 1] ?? i;
-        const currRow = rawSourceRows[i] ?? i + 1;
         unorderedExamples.push(
           `Row ${currRow} (${formatTimestampLabel(curr, config.timestampFormat)}) precedes row ${prevRow}`,
         );
@@ -61,21 +70,30 @@ export function checkTimestamps(
         'Out-of-order samples corrupt rolling windows, derivatives, and resampling if fed directly into time-series models.',
       method: 'Compared each valid raw timestamp against the preceding valid timestamp (curr < prev).',
       examples: unorderedExamples,
-      regions: [],
+      regions: unorderedRegions,
     });
   }
 
   // 2. Check duplicate timestamps on sorted order.
   let duplicateCount = 0;
   const duplicateExamples: string[] = [];
+  const duplicateRegions: RegionHighlight[] = [];
   for (let i = 1; i < sortedTimestampsMs.length; i += 1) {
     const prev = sortedTimestampsMs[i - 1];
     const curr = sortedTimestampsMs[i];
     if (prev !== undefined && curr !== undefined && curr === prev) {
       duplicateCount += 1;
+      const prevRow = sortedSourceRows[i - 1] ?? i;
+      const currRow = sortedSourceRows[i] ?? i + 1;
+      duplicateRegions.push({
+        kind: 'duplicate',
+        startTimeMs: curr,
+        endTimeMs: curr,
+        startRow: prevRow,
+        endRow: currRow,
+        label: `Duplicate: rows ${prevRow} & ${currRow}`,
+      });
       if (duplicateExamples.length < 5) {
-        const prevRow = sortedSourceRows[i - 1] ?? i;
-        const currRow = sortedSourceRows[i] ?? i + 1;
         duplicateExamples.push(
           `Rows ${prevRow} & ${currRow} share ${formatTimestampLabel(curr, config.timestampFormat)}`,
         );
@@ -95,7 +113,7 @@ export function checkTimestamps(
         'Duplicate timestamps often indicate re-transmitted packets or logging glitches and can bias frequency estimates or crash interpolation.',
       method: 'Sorted valid timestamps chronologically and counted consecutive equal values (Δt = 0).',
       examples: duplicateExamples,
-      regions: [],
+      regions: duplicateRegions,
     });
   }
 

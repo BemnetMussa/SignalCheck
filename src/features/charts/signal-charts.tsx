@@ -61,6 +61,23 @@ function drawHighlights(
       continue;
     }
 
+    if (h.kind === 'duplicate' || h.kind === 'unordered') {
+      const cx = u.valToPos(xStartVal, 'x', true);
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash(h.kind === 'unordered' ? [4 * devicePixelRatio, 3 * devicePixelRatio] : []);
+      ctx.lineWidth = Math.max(1.5, 1.5 * devicePixelRatio);
+      ctx.strokeStyle =
+        h.kind === 'duplicate'
+          ? 'rgba(2, 132, 199, 0.7)' // sky-600
+          : 'rgba(217, 119, 6, 0.75)'; // amber-600
+      ctx.moveTo(cx, top);
+      ctx.lineTo(cx, top + height);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+
     const x0 = u.valToPos(xStartVal, 'x', true);
     const x1 = u.valToPos(xEndVal, 'x', true);
     const minWidth = Math.max(3, 3 * devicePixelRatio);
@@ -346,6 +363,14 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-rose-600" aria-hidden="true" />
           Spike candidate
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-3 w-0.5 bg-sky-600" aria-hidden="true" />
+          Duplicate ts
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-3 w-0.5 border-l-2 border-dashed border-amber-600" aria-hidden="true" />
+          Unordered ts
         </span>
       </div>
 

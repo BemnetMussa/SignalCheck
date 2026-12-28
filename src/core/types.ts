@@ -48,7 +48,7 @@ export interface InspectionConfig {
 }
 
 export interface RegionHighlight {
-  kind: 'gap' | 'flatline' | 'spike' | 'missing';
+  kind: 'gap' | 'flatline' | 'spike' | 'missing' | 'duplicate' | 'unordered';
   channel?: string;
   startTimeMs: number;
   endTimeMs: number;

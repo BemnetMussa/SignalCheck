@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Activity, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Activity, Download, RotateCcw, ShieldCheck } from 'lucide-react';
 import { parseCsvFile, parseCsvString, profileColumns } from './core/csv-parser';
 import { detectTimestampColumn } from './core/timestamp';
 import { generateCleanAccelCsv, generateMessyAccelCsv } from './core/sample-data';
 import { runInspection } from './core/run-inspection';
+import { downloadHtmlReport } from './core/report-html';
 import {
   DEFAULT_THRESHOLDS,
   type InspectionConfig,
@@ -126,6 +127,17 @@ export function App() {
               <span>100% local · no uploads</span>
             </div>
 
+            {report && config && config.timestampFormat !== 'unknown' && (
+              <button
+                type="button"
+                onClick={() => downloadHtmlReport(report)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Download report
+              </button>
+            )}
+
             {csv && (
               <button
                 type="button"
@@ -168,7 +180,7 @@ export function App() {
               </div>
             )}
 
-            {report && config.timestampFormat !== 'unknown' && (
+            {report && config && config.timestampFormat !== 'unknown' && (
               <>
                 <SignalCharts
                   report={report}

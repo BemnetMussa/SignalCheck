@@ -1,11 +1,13 @@
 import { useRef, useState, type DragEvent, type ChangeEvent } from 'react';
 import { FileSpreadsheet, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 
+export type DemoDatasetKind = 'messy' | 'heart-rate' | 'clean';
+
 interface UploadPanelProps {
   isLoading: boolean;
   error: string | null;
   onFileSelected: (file: File) => void;
-  onLoadDemo: (kind: 'messy' | 'clean') => void;
+  onLoadDemo: (kind: DemoDatasetKind) => void;
 }
 
 export function UploadPanel({
@@ -110,9 +112,9 @@ export function UploadPanel({
       <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 sm:flex-row sm:justify-between">
         <div className="flex items-center gap-2 text-sm text-slate-700">
           <Sparkles className="h-4 w-4 text-amber-500" aria-hidden="true" />
-          <span>No CSV handy? Try a built-in synthetic 50 Hz accelerometer dataset:</span>
+          <span>No CSV handy? Try a built-in synthetic dataset:</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             disabled={isLoading}
@@ -120,7 +122,15 @@ export function UploadPanel({
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-50"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-            Messy demo (with defects)
+            Motion demo (50 Hz)
+          </button>
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={() => onLoadDemo('heart-rate')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            Heart rate demo (1 Hz)
           </button>
           <button
             type="button"

@@ -2,7 +2,12 @@ import { useMemo, useState } from 'react';
 import { Activity, Download, RotateCcw, ShieldCheck } from 'lucide-react';
 import { parseCsvFile, parseCsvString, profileColumns } from './core/csv-parser';
 import { detectTimestampColumn } from './core/timestamp';
-import { generateCleanAccelCsv, generateMessyAccelCsv } from './core/sample-data';
+import {
+  generateCleanAccelCsv,
+  generateMessyAccelCsv,
+  generateMessyHeartRateCsv,
+} from './core/sample-data';
+import { applySensorPreset } from './core/presets';
 import { runInspection } from './core/run-inspection';
 import { downloadHtmlReport } from './core/report-html';
 import {
@@ -11,7 +16,7 @@ import {
   type ParsedCsvData,
   type RegionHighlight,
 } from './core/types';
-import { UploadPanel } from './features/upload/upload-panel';
+import { UploadPanel, type DemoDatasetKind } from './features/upload/upload-panel';
 import { ConfigPanel } from './features/configure/config-panel';
 import { SignalCharts, type FocusTarget } from './features/charts/signal-charts';
 import { FindingsPanel } from './features/findings/findings-panel';
@@ -78,15 +83,32 @@ export function App() {
     }
   };
 
-  const handleLoadDemo = (kind: 'messy' | 'clean') => {
+  const handleLoadDemo = (kind: DemoDatasetKind) => {
     setIsLoading(true);
     setError(null);
     try {
-      const raw = kind === 'messy' ? generateMessyAccelCsv() : generateCleanAccelCsv();
-      const fileName = kind === 'messy' ? 'messy-accel-50hz.csv' : 'clean-accel-50hz.csv';
+      const raw =
+        kind === 'messy'
+          ? generateMessyAccelCsv()
+          : kind === 'heart-rate'
+            ? generateMessyHeartRateCsv()
+            : generateCleanAccelCsv();
+      const fileName =
+        kind === 'messy'
+          ? 'messy-accel-50hz.csv'
+          : kind === 'heart-rate'
+            ? 'messy-heart-rate-1hz.csv'
+            : 'clean-accel-50hz.csv';
       const parsed = parseCsvString(raw, fileName);
-      const initialConfig = buildInitialConfig(parsed);
-      initialConfig.expectedHz = 50;
+      let initialConfig = buildInitialConfig(parsed);
+      if (kind === 'heart-rate') {
+        initialConfig = applySensorPreset(initialConfig, 'biometrics');
+        initialConfig.expectedHz = 1;
+        // Default to inspecting hr_bpm with the biometrics range bounds.
+        initialConfig.channelIndices = [1];
+      } else {
+        initialConfig.expectedHz = 50;
+      }
       setCsv(parsed);
       setConfig(initialConfig);
     } catch (err) {

@@ -119,3 +119,49 @@ export function generateMessyAccelCsv(): string {
   }
   return lines.join('\n');
 }
+
+/**
+ * Deterministic synthetic 1 Hz wearable heart-rate CSV (~10 minutes)
+ * demonstrating non-motion physiological sensor inspection.
+ */
+export function generateMessyHeartRateCsv(): string {
+  const rand = createSeededRandom(9001);
+  const startMs = Date.parse('2026-10-12T10:00:00.000Z');
+  const totalSamples = 600; // 10 minutes at 1 Hz
+
+  const lines = ['timestamp,hr_bpm,skin_temp_c'];
+  let currentMs = startMs;
+
+  for (let i = 0; i < totalSamples; i += 1) {
+    // Inject a 25-second wearable strap dropout gap at sample 180.
+    if (i === 180) {
+      currentMs += 25_000;
+    } else if (i > 0) {
+      currentMs += 1000;
+    }
+
+    const tMin = i / 60;
+    let hr = 72 + 12 * Math.sin((2 * Math.PI * tMin) / 6) + (rand() - 0.5) * 3;
+    let temp = 33.4 + 0.4 * Math.sin((2 * Math.PI * tMin) / 10) + (rand() - 0.5) * 0.08;
+
+    // Normal short resting plateau (12s) — biometrics preset should NOT flag this as flatline.
+    if (i >= 80 && i <= 92) {
+      hr = 74;
+    }
+
+    // Long frozen optical sensor reading (75s) — biometrics preset SHOULD flag this.
+    if (i >= 320 && i <= 394) {
+      hr = 81;
+    }
+
+    // Out-of-range sentinel & extreme artifacts.
+    if (i === 250) hr = 0;
+    if (i === 480) hr = 248;
+
+    const hrCell = i >= 140 && i <= 143 ? '' : String(Math.round(hr));
+    const tempCell = i === 510 ? 'NaN' : round(temp, 2);
+    lines.push(`${new Date(currentMs).toISOString()},${hrCell},${tempCell}`);
+  }
+
+  return lines.join('\n');
+}

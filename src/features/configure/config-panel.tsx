@@ -8,11 +8,13 @@ import {
   Table2,
 } from 'lucide-react';
 import { detectTimestampFormat } from '../../core/timestamp';
+import { applySensorPreset, SENSOR_PRESETS } from '../../core/presets';
 import { formatBytes, formatHz } from '../../shared/format';
 import type {
   ColumnProfile,
   InspectionConfig,
   ParsedCsvData,
+  SensorPresetId,
   TimestampFormat,
 } from '../../core/types';
 
@@ -185,7 +187,26 @@ export function ConfigPanel({
         </div>
       )}
 
-      <div className="mt-4 grid gap-4 md:grid-cols-3">
+      <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-slate-700">Sensor preset</span>
+          <select
+            value={config.presetId}
+            onChange={(e) =>
+              onConfigChange(
+                applySensorPreset(config, e.target.value as SensorPresetId),
+              )
+            }
+            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+          >
+            {SENSOR_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <label className="block space-y-1">
           <span className="text-xs font-medium text-slate-700">Timestamp column</span>
           <select
@@ -420,6 +441,44 @@ export function ConfigPanel({
               }
               onBlur={() => resetDraft('spikeModifiedZThreshold')}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs text-slate-600">Range min (optional)</span>
+            <input
+              type="number"
+              step="any"
+              placeholder="None"
+              value={config.rangeMin ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw === '' ? null : Number(raw);
+                onConfigChange({
+                  ...config,
+                  rangeMin: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                });
+              }}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900 placeholder:text-slate-400"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs text-slate-600">Range max (optional)</span>
+            <input
+              type="number"
+              step="any"
+              placeholder="None"
+              value={config.rangeMax ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw === '' ? null : Number(raw);
+                onConfigChange({
+                  ...config,
+                  rangeMax: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                });
+              }}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900 placeholder:text-slate-400"
             />
           </label>
         </div>

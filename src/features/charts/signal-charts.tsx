@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import uPlot from 'uplot';
 import { RotateCcw } from 'lucide-react';
-import type { InspectionReport, RegionHighlight } from '../../core/types';
+import { formatTimestampLabel } from '../../core/timestamp';
+import type { InspectionReport, RegionHighlight, TimestampFormat } from '../../core/types';
+
+export interface FocusTarget {
+  region: RegionHighlight;
+  nonce: number;
+}
 
 interface SignalChartsProps {
   report: InspectionReport;
-  focusRegion: RegionHighlight | null;
+  focusTarget: FocusTarget | null;
   onClearFocus?: () => void;
 }
 
@@ -24,11 +30,9 @@ function drawHighlights(
   highlights: RegionHighlight[],
   xSeconds: number[],
   yValues: (number | null)[],
-  isElapsedSeconds: boolean,
 ) {
   const ctx = u.ctx;
   const { left, top, width, height } = u.bbox;
-  const toXVal = (ms: number) => (isElapsedSeconds ? ms / 1000 : ms / 1000);
 
   ctx.save();
   ctx.beginPath();
@@ -37,12 +41,11 @@ function drawHighlights(
 
   for (const h of highlights) {
     if (h.channel && h.channel !== channelName) continue;
-    const xStartVal = toXVal(h.startTimeMs);
-    const xEndVal = toXVal(h.endTimeMs);
+    const xStartVal = h.startTimeMs / 1000;
+    const xEndVal = h.endTimeMs / 1000;
 
     if (h.kind === 'spike') {
       const cx = u.valToPos(xStartVal, 'x', true);
-      // Find matching y value near spike timestamp.
       const idx = binarySearchClosest(xSeconds, xStartVal);
       const yVal = idx >= 0 ? yValues[idx] : null;
       if (yVal === null || yVal === undefined || !Number.isFinite(yVal)) continue;
@@ -104,9 +107,10 @@ interface ChannelPlotProps {
   xSeconds: number[];
   yValues: (number | null)[];
   highlights: RegionHighlight[];
-  isElapsedSeconds: boolean;
+  timestampFormat: TimestampFormat;
   syncKey: string;
   zoomRange: [number, number] | null;
+  resetTick: number;
 }
 
 function ChannelPlot({
@@ -115,12 +119,15 @@ function ChannelPlot({
   xSeconds,
   yValues,
   highlights,
-  isElapsedSeconds,
+  timestampFormat,
   syncKey,
   zoomRange,
+  resetTick,
 }: ChannelPlotProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<uPlot | null>(null);
+  const readoutRef = useRef<HTMLSpanElement>(null);
+  const isElapsedSeconds = timestampFormat === 'elapsed-s';
 
   useEffect(() => {
     const container = containerRef.current;
@@ -169,9 +176,29 @@ function ChannelPlot({
         },
       ],
       hooks: {
+        setCursor: [
+          (u) => {
+            const el = readoutRef.current;
+            if (!el) return;
+            const idx = u.cursor.idx;
+            if (idx === null || idx === undefined || idx < 0 || idx >= xSeconds.length) {
+              el.textContent = 'Hover to inspect values · Drag to zoom';
+              return;
+            }
+            const tSec = xSeconds[idx];
+            const val = yValues[idx];
+            const timeLabel =
+              tSec !== undefined ? formatTimestampLabel(tSec * 1000, timestampFormat) : '—';
+            const valueLabel =
+              val !== null && val !== undefined && Number.isFinite(val)
+                ? val.toFixed(4)
+                : 'missing';
+            el.textContent = `${valueLabel} @ ${timeLabel}`;
+          },
+        ],
         draw: [
           (u) => {
-            drawHighlights(u, channelName, highlights, xSeconds, yValues, isElapsedSeconds);
+            drawHighlights(u, channelName, highlights, xSeconds, yValues);
           },
         ],
       },
@@ -194,7 +221,7 @@ function ChannelPlot({
       plot.destroy();
       plotRef.current = null;
     };
-  }, [channelName, color, xSeconds, yValues, highlights, isElapsedSeconds, syncKey]);
+  }, [channelName, color, xSeconds, yValues, highlights, isElapsedSeconds, timestampFormat, syncKey]);
 
   useEffect(() => {
     const plot = plotRef.current;
@@ -207,11 +234,11 @@ function ChannelPlot({
       const max = xSeconds[xSeconds.length - 1] ?? 1;
       plot.setScale('x', { min, max });
     }
-  }, [zoomRange, xSeconds]);
+  }, [zoomRange, resetTick, xSeconds]);
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-3">
-      <div className="mb-1 flex items-center justify-between px-1">
+      <div className="mb-1 flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
           <span
             className="inline-block h-2.5 w-2.5 rounded-full"
@@ -220,17 +247,21 @@ function ChannelPlot({
           />
           <span className="text-xs font-semibold text-slate-800">{channelName}</span>
         </div>
-        <span className="text-[11px] text-slate-400">Drag on chart to zoom</span>
+        <span
+          ref={readoutRef}
+          className="truncate font-mono text-[11px] text-slate-500"
+        >
+          Hover to inspect values · Drag to zoom
+        </span>
       </div>
       <div ref={containerRef} className="w-full" />
     </div>
   );
 }
 
-export function SignalCharts({ report, focusRegion, onClearFocus }: SignalChartsProps) {
+export function SignalCharts({ report, focusTarget, onClearFocus }: SignalChartsProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const [resetTick, setResetTick] = useState(0);
-  const isElapsedSeconds = report.timestampFormat === 'elapsed-s';
   const syncKey = useMemo(
     () => `signalcheck-${report.fileName}-${report.channels.join('-')}`,
     [report.fileName, report.channels],
@@ -251,6 +282,7 @@ export function SignalCharts({ report, focusRegion, onClearFocus }: SignalCharts
   }, [report.channels, report.series.channels]);
 
   const zoomRange = useMemo<[number, number] | null>(() => {
+    const focusRegion = focusTarget?.region;
     if (!focusRegion || xSeconds.length === 0) return null;
     const minX = xSeconds[0] ?? 0;
     const maxX = xSeconds[xSeconds.length - 1] ?? minX + 1;
@@ -259,14 +291,13 @@ export function SignalCharts({ report, focusRegion, onClearFocus }: SignalCharts
     const span = Math.max(0.5, end - start);
     const pad = Math.max(1.0, span * 1.2);
     return [Math.max(minX, start - pad), Math.min(maxX, end + pad)];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusRegion, xSeconds, resetTick]);
+  }, [focusTarget, xSeconds]);
 
   useEffect(() => {
-    if (focusRegion && sectionRef.current) {
+    if (focusTarget && sectionRef.current) {
       sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, [focusRegion]);
+  }, [focusTarget]);
 
   if (xSeconds.length === 0) return null;
 
@@ -281,8 +312,8 @@ export function SignalCharts({ report, focusRegion, onClearFocus }: SignalCharts
             Interactive signal inspector
           </h3>
           <p className="text-xs text-slate-500">
-            Channels share a synchronized time axis. Drag across any plot to zoom in, or
-            click a finding badge below to jump directly to a suspicious region.
+            Channels share a synchronized time axis. Hover for exact values, drag to zoom
+            in, or click a finding badge below to jump directly to a suspicious region.
           </p>
         </div>
 
@@ -327,9 +358,10 @@ export function SignalCharts({ report, focusRegion, onClearFocus }: SignalCharts
             xSeconds={xSeconds}
             yValues={channelData[channelName] ?? []}
             highlights={report.highlights}
-            isElapsedSeconds={isElapsedSeconds}
+            timestampFormat={report.timestampFormat}
             syncKey={syncKey}
             zoomRange={zoomRange}
+            resetTick={resetTick}
           />
         ))}
       </div>

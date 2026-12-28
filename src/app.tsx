@@ -13,7 +13,7 @@ import {
 } from './core/types';
 import { UploadPanel } from './features/upload/upload-panel';
 import { ConfigPanel } from './features/configure/config-panel';
-import { SignalCharts } from './features/charts/signal-charts';
+import { SignalCharts, type FocusTarget } from './features/charts/signal-charts';
 import { FindingsPanel } from './features/findings/findings-panel';
 
 function buildInitialConfig(csv: ParsedCsvData): InspectionConfig {
@@ -43,7 +43,7 @@ function buildInitialConfig(csv: ParsedCsvData): InspectionConfig {
 export function App() {
   const [csv, setCsv] = useState<ParsedCsvData | null>(null);
   const [config, setConfig] = useState<InspectionConfig | null>(null);
-  const [focusRegion, setFocusRegion] = useState<RegionHighlight | null>(null);
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,7 +99,7 @@ export function App() {
   const handleReset = () => {
     setCsv(null);
     setConfig(null);
-    setFocusRegion(null);
+    setFocusTarget(null);
     setError(null);
   };
 
@@ -184,12 +184,14 @@ export function App() {
               <>
                 <SignalCharts
                   report={report}
-                  focusRegion={focusRegion}
-                  onClearFocus={() => setFocusRegion(null)}
+                  focusTarget={focusTarget}
+                  onClearFocus={() => setFocusTarget(null)}
                 />
                 <FindingsPanel
                   report={report}
-                  onFocusRegion={(region) => setFocusRegion(region)}
+                  onFocusRegion={(region: RegionHighlight) =>
+                    setFocusTarget({ region, nonce: Date.now() })
+                  }
                 />
               </>
             )}

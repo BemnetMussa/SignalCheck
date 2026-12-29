@@ -1,4 +1,5 @@
 import type {
+  DecimalSeparator,
   TimestampDetectionResult,
   TimestampFormat,
   TimestampOrigin,
@@ -67,11 +68,20 @@ export function isBigIntTimestampFormat(format: TimestampFormat): boolean {
   return format === 'unix-us' || format === 'unix-ns' || format === 'monotonic-ns';
 }
 
-export function parseNumericValue(raw: string | undefined): number {
+export function parseNumericValue(
+  raw: string | undefined,
+  decimalSeparator: DecimalSeparator = '.',
+): number {
   if (raw === undefined) return Number.NaN;
   const trimmed = raw.trim();
   if (trimmed === '') return Number.NaN;
-  const num = Number(trimmed);
+  const normalized =
+    decimalSeparator === ',' ? trimmed.replace(',', '.') : trimmed;
+  // Reject values that still contain a stray comma after single replacement (e.g., "1,2,3").
+  if (decimalSeparator === ',' && normalized.includes(',')) {
+    return Number.NaN;
+  }
+  const num = Number(normalized);
   return Number.isFinite(num) ? num : Number.NaN;
 }
 

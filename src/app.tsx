@@ -101,7 +101,7 @@ export function App() {
     setIsLoading(true);
     setError(null);
     try {
-      const parsed = await parseCsvFile(file);
+      const { parsed } = await parseCsvFile(file);
       handleLoadParsed(parsed);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to parse CSV file.');

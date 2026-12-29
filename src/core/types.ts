@@ -31,11 +31,39 @@ export type ParameterBasis =
   | 'library-default'
   | 'heuristic';
 
+export type CsvDelimiter = ',' | ';' | '\t';
+
+export type DecimalSeparator = '.' | ',';
+
+export interface CsvDialectInfo {
+  delimiter: CsvDelimiter;
+  decimalSeparator: DecimalSeparator;
+  hasHeader: boolean;
+  /** Number of leading metadata/comment lines skipped before the table. */
+  preambleLineCount: number;
+  /** True when delimiter, decimal separator, or header detection is uncertain. */
+  isAmbiguous: boolean;
+  /** Plain-language reasons explaining any ambiguity for the user to confirm. */
+  ambiguityReasons: string[];
+}
+
+export interface CsvParseOptions {
+  delimiter?: CsvDelimiter;
+  decimalSeparator?: DecimalSeparator;
+  hasHeader?: boolean;
+  skipRows?: number;
+}
+
 export interface ParsedCsvData {
   fileName: string;
   fileSizeBytes: number;
   headers: string[];
   rows: string[][];
+  /** Exact 1-based source file line number for each row in `rows`. */
+  sourceRowNumbers: number[];
+  /** Leading metadata or comment lines preserved verbatim (not parsed as data). */
+  preambleLines: string[];
+  dialect: CsvDialectInfo;
   rowCount: number;
   warnings: string[];
 }

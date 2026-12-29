@@ -11,6 +11,9 @@ import { applySensorPreset, SENSOR_PRESETS } from '../../core/presets';
 import { formatBytes, formatHz } from '../../shared/format';
 import type {
   ColumnProfile,
+  CsvDelimiter,
+  CsvParseOptions,
+  DecimalSeparator,
   InspectionConfig,
   ParsedCsvData,
   SensorPresetId,
@@ -23,6 +26,7 @@ interface ConfigPanelProps {
   config: InspectionConfig;
   estimatedHz: number | null;
   onConfigChange: (next: InspectionConfig) => void;
+  onDialectOverride?: (options: CsvParseOptions) => void;
 }
 
 const TIMESTAMP_FORMAT_LABELS: Record<TimestampFormat, string> = {
@@ -60,8 +64,11 @@ export function ConfigPanel({
   config,
   estimatedHz,
   onConfigChange,
+  onDialectOverride,
 }: ConfigPanelProps) {
-  const [isExpanded, setIsExpanded] = useState(config.timestampFormat === 'unknown');
+  const [isExpanded, setIsExpanded] = useState(
+    config.timestampFormat === 'unknown' || csv.dialect.isAmbiguous,
+  );
   const [drafts, setDrafts] = useState<ThresholdDrafts>(() => toDrafts(config));
 
   useEffect(() => {
@@ -143,6 +150,14 @@ export function ConfigPanel({
           <span className="hidden shrink-0 md:inline">{activePresetLabel}</span>
           <span className="hidden text-slate-300 md:inline">·</span>
           <span className="hidden shrink-0 md:inline">{formatHz(estimatedHz)}</span>
+          {csv.preambleLines.length > 0 && (
+            <>
+              <span className="hidden text-slate-300 lg:inline">·</span>
+              <span className="hidden shrink-0 lg:inline">
+                {csv.preambleLines.length} preamble line{csv.preambleLines.length === 1 ? '' : 's'} skipped
+              </span>
+            </>
+          )}
         </div>
 
         <button
@@ -179,6 +194,65 @@ export function ConfigPanel({
 
       {isExpanded && (
         <div className="mt-3 space-y-4 border-t border-slate-100 pb-2 pt-3">
+          {onDialectOverride && (
+            <div className="grid gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-3 sm:grid-cols-3">
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-slate-600">CSV delimiter</span>
+                <select
+                  value={csv.dialect.delimiter}
+                  onChange={(e) =>
+                    onDialectOverride({
+                      delimiter: e.target.value as CsvDelimiter,
+                      decimalSeparator: csv.dialect.decimalSeparator,
+                      hasHeader: csv.dialect.hasHeader,
+                    })
+                  }
+                  className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                >
+                  <option value=",">Comma (,)</option>
+                  <option value=";">Semicolon (;)</option>
+                  <option value={'\t'}>Tab (\t)</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-slate-600">Decimal separator</span>
+                <select
+                  value={csv.dialect.decimalSeparator}
+                  onChange={(e) =>
+                    onDialectOverride({
+                      delimiter: csv.dialect.delimiter,
+                      decimalSeparator: e.target.value as DecimalSeparator,
+                      hasHeader: csv.dialect.hasHeader,
+                    })
+                  }
+                  className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                >
+                  <option value=".">Dot (.)</option>
+                  <option value=",">Comma (,)</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-slate-600">Header row</span>
+                <select
+                  value={csv.dialect.hasHeader ? 'yes' : 'no'}
+                  onChange={(e) =>
+                    onDialectOverride({
+                      delimiter: csv.dialect.delimiter,
+                      decimalSeparator: csv.dialect.decimalSeparator,
+                      hasHeader: e.target.value === 'yes',
+                    })
+                  }
+                  className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                >
+                  <option value="yes">First row is header</option>
+                  <option value="no">Headerless (col_1, col_2…)</option>
+                </select>
+              </label>
+            </div>
+          )}
+
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
             <label className="block space-y-1">
               <span className="text-xs font-medium text-slate-700">Sensor preset</span>

@@ -15,6 +15,7 @@ import { downloadJsonManifest } from './core/report-json';
 import { formatDuration, formatHz } from './shared/format';
 import {
   DEFAULT_THRESHOLDS,
+  type CsvParseOptions,
   type InspectionConfig,
   type ParsedCsvData,
   type RegionHighlight,
@@ -29,7 +30,12 @@ import { FindingsPanel } from './features/findings/findings-panel';
 type DashboardTab = 'overview' | 'sampling' | 'preview';
 
 function buildInitialConfig(csv: ParsedCsvData): InspectionConfig {
-  const profiles = profileColumns(csv.headers, csv.rows);
+  const profiles = profileColumns(
+    csv.headers,
+    csv.rows,
+    500,
+    csv.dialect.decimalSeparator,
+  );
   const detectedTs = detectTimestampColumn(csv.headers, csv.rows);
   const timestampColumnIndex = detectedTs?.columnIndex ?? 0;
   const timestampFormat = detectedTs?.format ?? 'unknown';
@@ -54,6 +60,7 @@ function buildInitialConfig(csv: ParsedCsvData): InspectionConfig {
 
 export function App() {
   const [csv, setCsv] = useState<ParsedCsvData | null>(null);
+  const [rawCsvText, setRawCsvText] = useState<string | null>(null);
   const [config, setConfig] = useState<InspectionConfig | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
@@ -61,7 +68,10 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const profiles = useMemo(
-    () => (csv ? profileColumns(csv.headers, csv.rows) : []),
+    () =>
+      csv
+        ? profileColumns(csv.headers, csv.rows, 500, csv.dialect.decimalSeparator)
+        : [],
     [csv],
   );
 
@@ -88,8 +98,9 @@ export function App() {
     [report],
   );
 
-  const handleLoadParsed = (parsed: ParsedCsvData) => {
+  const handleLoadParsed = (parsed: ParsedCsvData, rawText: string) => {
     const initialConfig = buildInitialConfig(parsed);
+    setRawCsvText(rawText);
     setCsv(parsed);
     setConfig(initialConfig);
     setActiveTab('overview');
@@ -101,12 +112,25 @@ export function App() {
     setIsLoading(true);
     setError(null);
     try {
-      const { parsed } = await parseCsvFile(file);
-      handleLoadParsed(parsed);
+      const { text, parsed } = await parseCsvFile(file);
+      handleLoadParsed(parsed, text);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to parse CSV file.');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleDialectOverride = (options: CsvParseOptions) => {
+    if (!rawCsvText || !csv) return;
+    try {
+      const reparsed = parseCsvString(rawCsvText, csv.fileName, csv.fileSizeBytes, options);
+      const nextConfig = buildInitialConfig(reparsed);
+      setCsv(reparsed);
+      setConfig(nextConfig);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to re-parse CSV with selected dialect.');
     }
   };
 
@@ -135,6 +159,7 @@ export function App() {
       } else {
         initialConfig.expectedHz = 50;
       }
+      setRawCsvText(raw);
       setCsv(parsed);
       setConfig(initialConfig);
       setActiveTab('overview');
@@ -147,6 +172,7 @@ export function App() {
   };
 
   const handleReset = () => {
+    setRawCsvText(null);
     setCsv(null);
     setConfig(null);
     setActiveTab('overview');
@@ -234,6 +260,7 @@ export function App() {
               config={config}
               estimatedHz={report?.sampling.estimatedHz ?? null}
               onConfigChange={setConfig}
+              onDialectOverride={handleDialectOverride}
             />
 
             {csv.fileSizeBytes > 30 * 1024 * 1024 && (
@@ -372,7 +399,9 @@ export function App() {
                       <tbody className="divide-y divide-slate-100 bg-white font-mono text-[11px] text-slate-700">
                         {csv.rows.slice(0, 20).map((row, rowIdx) => (
                           <tr key={rowIdx}>
-                            <td className="px-3 py-1.5 text-slate-400">{rowIdx + 2}</td>
+                            <td className="px-3 py-1.5 text-slate-400">
+                              {csv.sourceRowNumbers[rowIdx] ?? rowIdx + 2}
+                            </td>
                             {csv.headers.map((_, colIdx) => (
                               <td key={colIdx} className="whitespace-nowrap px-3 py-1.5">
                                 {row[colIdx] === '' ? (

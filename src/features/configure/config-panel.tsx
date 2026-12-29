@@ -27,9 +27,12 @@ interface ConfigPanelProps {
 
 const TIMESTAMP_FORMAT_LABELS: Record<TimestampFormat, string> = {
   iso: 'ISO 8601 date/time',
-  'unix-ms': 'Unix epoch (ms)',
   'unix-s': 'Unix epoch (s)',
+  'unix-ms': 'Unix epoch (ms)',
+  'unix-us': 'Unix epoch (μs, BigInt)',
+  'unix-ns': 'Unix epoch (ns, BigInt)',
   'elapsed-s': 'Elapsed seconds',
+  'monotonic-ns': 'Monotonic clock (ns, BigInt)',
   unknown: 'Unknown / select manually',
 };
 

@@ -195,7 +195,11 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
         ? 'all'
         : mode;
 
-  const isElapsedSeconds = report.timestampFormat === 'elapsed-s';
+  const isElapsedSeconds =
+    report.timestampFormat === 'elapsed-s' ||
+    report.timestampFormat === 'monotonic-ns' ||
+    report.timestampFormat === 'unix-ns' ||
+    report.timestampFormat === 'unix-us';
   const syncKey = useMemo(
     () => `signalcheck-figure-${report.fileName}-${report.channels.join('-')}`,
     [report.fileName, report.channels],

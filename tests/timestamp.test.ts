@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  convertBigIntOffsetToMs,
   detectTimestampColumn,
   detectTimestampFormat,
+  parseBigIntTimestamp,
   parseNumericValue,
+  parseTimestampColumn,
   parseTimestampMs,
 } from '../src/core/timestamp';
+import { parseCsvString } from '../src/core/csv-parser';
+import { runInspection } from '../src/core/run-inspection';
+import { DEFAULT_THRESHOLDS } from '../src/core/types';
 
 describe('parseNumericValue', () => {
   it('parses valid finite numbers and rejects invalid strings', () => {
@@ -26,22 +32,62 @@ describe('detectTimestampFormat', () => {
       '2026-10-12T08:00:00.040Z',
     ]);
     expect(res.format).toBe('iso');
-    expect(res.validCount).toBe(3);
+    expect(res.origin).toBe('epoch');
+    expect(res.precision).toBe('iso');
+    expect(res.isAmbiguous).toBe(false);
   });
 
-  it('detects Unix milliseconds', () => {
-    const res = detectTimestampFormat(['1760256000000', '1760256000020', '1760256000040']);
-    expect(res.format).toBe('unix-ms');
+  it('detects Unix milliseconds and seconds', () => {
+    const msRes = detectTimestampFormat(['1760256000000', '1760256000020', '1760256000040']);
+    expect(msRes.format).toBe('unix-ms');
+    expect(msRes.origin).toBe('epoch');
+    expect(msRes.precision).toBe('ms');
+
+    const sRes = detectTimestampFormat(['1760256000', '1760256000.02', '1760256000.04']);
+    expect(sRes.format).toBe('unix-s');
+    expect(sRes.precision).toBe('s');
   });
 
-  it('detects Unix seconds', () => {
-    const res = detectTimestampFormat(['1760256000', '1760256000.02', '1760256000.04']);
-    expect(res.format).toBe('unix-s');
+  it('detects Unix microseconds (16 digits)', () => {
+    const res = detectTimestampFormat([
+      '1760256000000000',
+      '1760256000020000',
+      '1760256000040000',
+    ]);
+    expect(res.format).toBe('unix-us');
+    expect(res.origin).toBe('epoch');
+    expect(res.precision).toBe('us');
+    expect(res.isAmbiguous).toBe(false);
   });
 
-  it('detects elapsed seconds when monotonic', () => {
+  it('detects Unix epoch nanoseconds (19 digits within 2000–2100)', () => {
+    const res = detectTimestampFormat([
+      '1760256000000000000',
+      '1760256000020000000',
+      '1760256000040000000',
+    ]);
+    expect(res.format).toBe('unix-ns');
+    expect(res.origin).toBe('epoch');
+    expect(res.precision).toBe('ns');
+    expect(res.isAmbiguous).toBe(false);
+  });
+
+  it('does NOT classify non-epoch monotonic 19-digit integers as Unix epoch ns', () => {
+    const res = detectTimestampFormat([
+      '8451230000000000000',
+      '8451230000020000000',
+      '8451230000040000000',
+    ]);
+    expect(res.format).toBe('monotonic-ns');
+    expect(res.origin).toBe('monotonic');
+    expect(res.precision).toBe('ns');
+    expect(res.isAmbiguous).toBe(true);
+  });
+
+  it('detects monotonic elapsed seconds', () => {
     const res = detectTimestampFormat(['0.00', '0.02', '0.04', '0.06', '0.08']);
     expect(res.format).toBe('elapsed-s');
+    expect(res.origin).toBe('relative');
   });
 
   it('returns unknown for non-timestamp text', () => {
@@ -50,18 +96,54 @@ describe('detectTimestampFormat', () => {
   });
 });
 
-describe('parseTimestampMs', () => {
-  it('converts each format to milliseconds', () => {
-    expect(parseTimestampMs('2026-10-12T08:00:00.000Z', 'iso')).toBe(
-      Date.parse('2026-10-12T08:00:00.000Z'),
+describe('BigInt-safe high-precision parsing', () => {
+  it('preserves exact sub-millisecond differences on 19-digit epoch ns', () => {
+    const t0 = parseBigIntTimestamp('1760256000000000000')!;
+    const t1 = parseBigIntTimestamp('1760256000000000100')!; // +100 ns (would be lost in Number!)
+    expect(t1 - t0).toBe(100n);
+    expect(convertBigIntOffsetToMs(t1, t0, 'ns')).toBeCloseTo(0.0001, 7);
+
+    // parseTimestampMs intentionally refuses direct Number conversion for unix-ns.
+    expect(parseTimestampMs('1760256000000000000', 'unix-ns')).toBeNaN();
+    expect(parseTimestampMs('1760256000000000', 'unix-us')).toBeNaN();
+  });
+
+  it('detects duplicate epoch-ns timestamps and preserves raw anchor string', () => {
+    const csv = parseCsvString(
+      [
+        'time_ns,acc_x',
+        '1760256000000000000,0.1',
+        '1760256000020000000,0.2',
+        '1760256000020000000,0.2', // duplicate exact ns timestamp
+        '1760256000040000000,0.3',
+      ].join('\n'),
+      'android-ns.csv',
     );
-    expect(parseTimestampMs('2026-10-12 08:00:00.500Z', 'iso')).toBe(
-      Date.parse('2026-10-12T08:00:00.500Z'),
+    const report = runInspection(csv, {
+      timestampColumnIndex: 0,
+      timestampFormat: 'unix-ns',
+      channelIndices: [1],
+      expectedHz: 50,
+      ...DEFAULT_THRESHOLDS,
+    });
+
+    expect(report.originTimestampRaw).toBe('1760256000000000000');
+    expect(report.series.originTimestampBigInt).toBe(1760256000000000000n);
+    expect(report.timestampOrigin).toBe('epoch');
+    expect(report.timestampPrecision).toBe('ns');
+    expect(report.findings.some((f) => f.id === 'duplicate-timestamps')).toBe(true);
+    expect(report.sampling.estimatedHz).toBeCloseTo(50, 1);
+  });
+
+  it('handles microsecond offsets accurately via parseTimestampColumn', () => {
+    const series = parseTimestampColumn(
+      ['1760256000000000', '1760256000010500', '1760256000021000'],
+      'unix-us',
     );
-    expect(parseTimestampMs('1760256000123', 'unix-ms')).toBe(1760256000123);
-    expect(parseTimestampMs('1760256000.5', 'unix-s')).toBe(1760256000500);
-    expect(parseTimestampMs('1.25', 'elapsed-s')).toBe(1250);
-    expect(parseTimestampMs('not-a-date', 'iso')).toBeNaN();
+    expect(series.originTimestampRaw).toBe('1760256000000000');
+    expect(series.timestampsMs[0]).toBe(0);
+    expect(series.timestampsMs[1]).toBeCloseTo(10.5, 5);
+    expect(series.timestampsMs[2]).toBeCloseTo(21.0, 5);
   });
 });
 

@@ -1,4 +1,16 @@
-export type TimestampFormat = 'iso' | 'unix-ms' | 'unix-s' | 'elapsed-s' | 'unknown';
+export type TimestampFormat =
+  | 'iso'
+  | 'unix-s'
+  | 'unix-ms'
+  | 'unix-us'
+  | 'unix-ns'
+  | 'elapsed-s'
+  | 'monotonic-ns'
+  | 'unknown';
+
+export type TimestampOrigin = 'epoch' | 'relative' | 'monotonic' | 'unknown';
+
+export type TimestampPrecision = 's' | 'ms' | 'us' | 'ns' | 'iso' | 'unknown';
 
 export type CheckCategory =
   | 'completeness'
@@ -33,6 +45,9 @@ export interface TimestampDetectionResult {
   columnIndex: number;
   columnName: string;
   format: TimestampFormat;
+  origin: TimestampOrigin;
+  precision: TimestampPrecision;
+  isAmbiguous: boolean;
   confidence: number;
   validCount: number;
   invalidCount: number;
@@ -94,8 +109,18 @@ export interface SamplingStats {
 
 export interface PreparedSeries {
   channelNames: string[];
-  /** Sorted timestamps in milliseconds (epoch or relative from 0). */
+  /** Sorted timestamps in milliseconds (epoch ms for s/ms/iso; relative from anchor for us/ns/monotonic). */
   timestampsMs: number[];
+  /** Exact raw timestamp string for the earliest valid sample (anchor for BigInt offsets). */
+  originTimestampRaw: string | null;
+  /** Exact BigInt anchor when parsed from high-precision integer timestamps (us/ns/monotonic-ns). */
+  originTimestampBigInt: bigint | null;
+  /** Preserved original timestamp strings matching each sorted sample. */
+  rawTimestamps: string[];
+  /** Timestamp origin classification. */
+  timestampOrigin: TimestampOrigin;
+  /** Timestamp precision classification. */
+  timestampPrecision: TimestampPrecision;
   /** Original 1-based CSV row numbers matching each sorted sample. */
   sourceRowNumbers: number[];
   /** Numeric values per channel (NaN for missing/invalid entries). */
@@ -115,6 +140,9 @@ export interface InspectionReport {
   durationMs: number | null;
   timestampColumn: string;
   timestampFormat: TimestampFormat;
+  timestampOrigin: TimestampOrigin;
+  timestampPrecision: TimestampPrecision;
+  originTimestampRaw: string | null;
   channels: string[];
   config: InspectionConfig;
   sampling: SamplingStats;

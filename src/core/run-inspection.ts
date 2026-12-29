@@ -1,4 +1,4 @@
-import { parseNumericValue, parseTimestampMs } from './timestamp';
+import { parseNumericValue, parseTimestampColumn } from './timestamp';
 import { checkMissingValues } from './checks/missing-values';
 import { checkTimestamps } from './checks/timestamps';
 import { checkFlatlines } from './checks/flatlines';
@@ -14,6 +14,8 @@ import type {
 
 interface IndexedSample {
   timestampMs: number;
+  timestampBigInt: bigint | null;
+  rawTimestamp: string;
   sourceRow: number;
   rawIndex: number;
   values: Record<string, number>;
@@ -28,14 +30,19 @@ export function runInspection(
   );
   const timestampColumn = csv.headers[config.timestampColumnIndex] ?? 'timestamp';
 
+  const parsedTs = parseTimestampColumn(
+    csv.rows.map((row) => row[config.timestampColumnIndex]),
+    config.timestampFormat,
+  );
+
   const rawSamples: IndexedSample[] = [];
   let droppedTimestampRows = 0;
 
   for (let i = 0; i < csv.rows.length; i += 1) {
     const row = csv.rows[i];
     if (!row) continue;
-    const tsMs = parseTimestampMs(row[config.timestampColumnIndex], config.timestampFormat);
-    if (!Number.isFinite(tsMs)) {
+    const tsMs = parsedTs.timestampsMs[i];
+    if (tsMs === null || tsMs === undefined || !Number.isFinite(tsMs)) {
       droppedTimestampRows += 1;
       continue;
     }
@@ -49,6 +56,8 @@ export function runInspection(
 
     rawSamples.push({
       timestampMs: tsMs,
+      timestampBigInt: parsedTs.timestampsBigInt[i] ?? null,
+      rawTimestamp: parsedTs.rawTimestamps[i] ?? '',
       sourceRow: i + 2, // 1-based CSV row (header is row 1)
       rawIndex: i,
       values,
@@ -58,13 +67,21 @@ export function runInspection(
   const rawTimestampsMs = rawSamples.map((s) => s.timestampMs);
   const rawSourceRows = rawSamples.map((s) => s.sourceRow);
 
-  // Create a chronologically sorted view in memory; never mutate csv.rows.
-  const sortedSamples = [...rawSamples].sort((a, b) =>
-    a.timestampMs === b.timestampMs ? a.rawIndex - b.rawIndex : a.timestampMs - b.timestampMs,
-  );
+  // Create a chronologically sorted view in memory; compare BigInt when present for exact ordering.
+  const sortedSamples = [...rawSamples].sort((a, b) => {
+    if (a.timestampBigInt !== null && b.timestampBigInt !== null) {
+      if (a.timestampBigInt < b.timestampBigInt) return -1;
+      if (a.timestampBigInt > b.timestampBigInt) return 1;
+      return a.rawIndex - b.rawIndex;
+    }
+    return a.timestampMs === b.timestampMs
+      ? a.rawIndex - b.rawIndex
+      : a.timestampMs - b.timestampMs;
+  });
 
   const sortedTimestampsMs = sortedSamples.map((s) => s.timestampMs);
   const sortedSourceRows = sortedSamples.map((s) => s.sourceRow);
+  const sortedRawTimestamps = sortedSamples.map((s) => s.rawTimestamp);
 
   const channels: Record<string, number[]> = {};
   for (const name of channelNames) {
@@ -82,6 +99,11 @@ export function runInspection(
   const series: PreparedSeries = {
     channelNames,
     timestampsMs: sortedTimestampsMs,
+    originTimestampRaw: parsedTs.originTimestampRaw,
+    originTimestampBigInt: parsedTs.originTimestampBigInt,
+    rawTimestamps: sortedRawTimestamps,
+    timestampOrigin: parsedTs.origin,
+    timestampPrecision: parsedTs.precision,
     sourceRowNumbers: sortedSourceRows,
     channels,
     wasReorderedForAnalysis: timestampResult.wasUnordered,
@@ -118,6 +140,9 @@ export function runInspection(
     durationMs,
     timestampColumn,
     timestampFormat: config.timestampFormat,
+    timestampOrigin: parsedTs.origin,
+    timestampPrecision: parsedTs.precision,
+    originTimestampRaw: parsedTs.originTimestampRaw,
     channels: channelNames,
     config,
     sampling: timestampResult.sampling,

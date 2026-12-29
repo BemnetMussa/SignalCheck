@@ -1,5 +1,6 @@
 import { parseNumericValue, parseTimestampColumn } from './timestamp';
 import { checkMissingValues } from './checks/missing-values';
+import { checkDuplicateRecords } from './checks/duplicate-records';
 import { checkTimestamps } from './checks/timestamps';
 import { checkFlatlines } from './checks/flatlines';
 import { checkSpikes } from './checks/spikes';
@@ -51,14 +52,14 @@ export function runInspection(
     for (let c = 0; c < config.channelIndices.length; c += 1) {
       const colIdx = config.channelIndices[c]!;
       const name = channelNames[c]!;
-      values[name] = parseNumericValue(row[colIdx]);
+      values[name] = parseNumericValue(row[colIdx], csv.dialect.decimalSeparator);
     }
 
     rawSamples.push({
       timestampMs: tsMs,
       timestampBigInt: parsedTs.timestampsBigInt[i] ?? null,
       rawTimestamp: parsedTs.rawTimestamps[i] ?? '',
-      sourceRow: i + 2, // 1-based CSV row (header is row 1)
+      sourceRow: csv.sourceRowNumbers[i] ?? i + 2, // exact 1-based source file row
       rawIndex: i,
       values,
     });
@@ -111,12 +112,14 @@ export function runInspection(
   };
 
   const missingFindings = checkMissingValues(series, droppedTimestampRows, csv.rowCount);
+  const duplicateRecordFindings = checkDuplicateRecords(csv);
   const flatlineFindings = checkFlatlines(series, config);
   const spikeFindings = checkSpikes(series, config);
   const rangeFindings = checkRangeBounds(series, config);
 
   const findings = [
     ...missingFindings,
+    ...duplicateRecordFindings,
     ...timestampResult.findings,
     ...flatlineFindings,
     ...spikeFindings,

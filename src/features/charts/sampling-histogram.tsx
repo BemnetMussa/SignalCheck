@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { buildSamplingHistogram } from '../../core/sampling-histogram';
 import type { InspectionReport } from '../../core/types';
 
@@ -7,6 +7,8 @@ interface SamplingHistogramProps {
 }
 
 export function SamplingHistogram({ report }: SamplingHistogramProps) {
+  const [yScale, setYScale] = useState<'linear' | 'log'>('linear');
+
   const hist = useMemo(
     () =>
       buildSamplingHistogram(
@@ -34,22 +36,29 @@ export function SamplingHistogram({ report }: SamplingHistogramProps) {
       ? ((expectedPeriod - firstStart) / span) * 100
       : null;
 
+  const logMax = Math.log10(hist.maxBinCount + 1);
+  const isCustomNoRate = report.config.presetId === 'custom' && report.sampling.expectedHz === null;
+
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Sampling interval (Δt) distribution
+            {isCustomNoRate
+              ? 'Inter-event interval (Δt) distribution'
+              : 'Sampling interval (Δt) distribution'}
           </h3>
           <p className="text-xs text-slate-500">
-            A healthy fixed-rate recording shows one tight peak at the expected period.
-            Multiple peaks suggest OS throttling; bars to the right indicate dropped packets.
+            {isCustomNoRate
+              ? 'Shows spacing between consecutive observations. Toggle Log Y to inspect rare long pauses.'
+              : 'A healthy fixed-rate recording peaks tightly at the expected period. Toggle Log Y to reveal rare large gaps.'}
           </p>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-slate-600">
+
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
           {expectedPeriod !== null && (
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-3 w-0.5 bg-sky-600" aria-hidden="true" />
+              <span className="h-3 w-0.5 bg-[#0072B2]" aria-hidden="true" />
               Expected: {expectedPeriod.toFixed(1)} ms
             </span>
           )}
@@ -59,10 +68,21 @@ export function SamplingHistogram({ report }: SamplingHistogramProps) {
           </span>
           {hist.gapIntervals > 0 && (
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-3 rounded-[2px] bg-amber-500" aria-hidden="true" />
+              <span className="h-2.5 w-3 rounded-[2px] bg-[#D55E00]" aria-hidden="true" />
               Gap tail ({hist.gapIntervals})
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => setYScale((s) => (s === 'linear' ? 'log' : 'linear'))}
+            className={`rounded-md border px-2 py-0.5 font-medium transition ${
+              yScale === 'log'
+                ? 'border-sky-300 bg-sky-50 text-sky-900'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {yScale === 'log' ? 'Y: Log₁₀' : 'Y: Linear'}
+          </button>
         </div>
       </div>
 
@@ -70,13 +90,18 @@ export function SamplingHistogram({ report }: SamplingHistogramProps) {
         {expectedPct !== null && (
           <div
             style={{ left: `${expectedPct}%` }}
-            className="pointer-events-none absolute bottom-2 top-3 z-10 w-0.5 bg-sky-600/80"
+            className="pointer-events-none absolute bottom-2 top-3 z-10 w-0.5 bg-[#0072B2]/80"
           />
         )}
 
         <div className="flex h-full items-end gap-1">
           {hist.bins.map((bin, idx) => {
-            const heightPct = bin.count > 0 ? Math.max(2, (bin.count / hist.maxBinCount) * 100) : 0;
+            const heightPct =
+              bin.count <= 0
+                ? 0
+                : yScale === 'log'
+                  ? Math.max(4, (Math.log10(bin.count + 1) / Math.max(1e-6, logMax)) * 100)
+                  : Math.max(2, (bin.count / hist.maxBinCount) * 100);
             return (
               <div
                 key={idx}
@@ -86,7 +111,7 @@ export function SamplingHistogram({ report }: SamplingHistogramProps) {
                 <div
                   style={{ height: `${heightPct}%` }}
                   className={`w-full rounded-t-[2px] transition ${
-                    bin.isGapTail ? 'bg-amber-500/85' : 'bg-slate-800/85 hover:bg-slate-900'
+                    bin.isGapTail ? 'bg-[#D55E00]/90' : 'bg-slate-800/85 hover:bg-slate-900'
                   }`}
                 />
               </div>
@@ -97,9 +122,7 @@ export function SamplingHistogram({ report }: SamplingHistogramProps) {
 
       <div className="flex justify-between font-mono text-[11px] text-slate-400">
         <span>{firstStart.toFixed(1)} ms</span>
-        <span>
-          {(firstStart + span * 0.5).toFixed(1)} ms
-        </span>
+        <span>{(firstStart + span * 0.5).toFixed(1)} ms</span>
         <span>
           {lastEnd.toFixed(1)} ms{hist.maxMs > lastEnd ? ` (max ${hist.maxMs.toFixed(0)} ms)` : ''}
         </span>

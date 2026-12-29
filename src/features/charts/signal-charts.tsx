@@ -12,6 +12,7 @@ import {
   computeRollingStats,
 } from '../../core/signal-stats';
 import { formatTimestampLabel } from '../../core/timestamp';
+import { rangesNearlyEqual, type ViewportRangeMs } from '../../core/viewport';
 import type { InspectionReport, RegionHighlight } from '../../core/types';
 
 export interface FocusTarget {
@@ -21,6 +22,8 @@ export interface FocusTarget {
 
 interface SignalChartsProps {
   report: InspectionReport;
+  viewRangeMs: ViewportRangeMs | null;
+  onViewportChange: (next: ViewportRangeMs | null) => void;
   focusTarget: FocusTarget | null;
   onClearFocus?: () => void;
 }
@@ -248,7 +251,13 @@ function resolutionLabel(mode: DisplayRenderMode, samplesPerPixel: number): stri
   return `Native resolution · ${samplesPerPixel.toFixed(1)} samples/px`;
 }
 
-export function SignalCharts({ report, focusTarget, onClearFocus }: SignalChartsProps) {
+export function SignalCharts({
+  report,
+  viewRangeMs,
+  onViewportChange,
+  focusTarget,
+  onClearFocus,
+}: SignalChartsProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const signalContainerRef = useRef<HTMLDivElement>(null);
   const diagContainerRef = useRef<HTMLDivElement>(null);
@@ -264,7 +273,6 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
   const [windowSeconds, setWindowSeconds] = useState<number>(0);
   const [yScaleMode, setYScaleMode] = useState<'full' | 'focus'>('full');
   const [plotWidthPx, setPlotWidthPx] = useState(900);
-  const [viewRangeMs, setViewRangeMs] = useState<[number, number] | null>(null);
   const [resetTick, setResetTick] = useState(0);
 
   const effectiveMode: PlotMode =
@@ -477,19 +485,13 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
     [report.series.timestampsMs, effectiveWindow],
   );
 
-  // Sync focusTarget from findings/timeline click into viewRangeMs.
+  // Sync focusTarget from findings/timeline click into single-source viewRangeMs.
   useEffect(() => {
     if (!focusTarget) return;
-    const region = focusTarget.region;
-    const start = region.startTimeMs;
-    const end = region.endTimeMs;
-    const span = Math.max(500, end - start);
-    const pad = Math.max(1000, span * 1.2);
-    setViewRangeMs([Math.max(fullMinMs, start - pad), Math.min(fullMaxMs, end + pad)]);
     if (sectionRef.current) {
       sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-  }, [focusTarget, fullMinMs, fullMaxMs]);
+  }, [focusTarget]);
 
   useEffect(() => {
     const signalEl = signalContainerRef.current;
@@ -653,7 +655,10 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
             const leftSec = u.posToVal(u.select.left, 'x');
             const rightSec = u.posToVal(u.select.left + u.select.width, 'x');
             if (u.select.width > 6 && rightSec > leftSec) {
-              setViewRangeMs([leftSec * 1000, rightSec * 1000]);
+              const next: ViewportRangeMs = [leftSec * 1000, rightSec * 1000];
+              if (!rangesNearlyEqual(next, viewRangeMs)) {
+                onViewportChange(next);
+              }
             }
           },
         ],
@@ -932,7 +937,7 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
             type="button"
             onClick={() => {
               onClearFocus?.();
-              setViewRangeMs(null);
+              onViewportChange(null);
               setResetTick((t) => t + 1);
             }}
             className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"

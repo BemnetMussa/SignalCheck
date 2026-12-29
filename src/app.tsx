@@ -20,8 +20,10 @@ import {
   type ParsedCsvData,
   type RegionHighlight,
 } from './core/types';
+import { clampViewportRange, rangesNearlyEqual, type ViewportRangeMs } from './core/viewport';
 import { UploadPanel, type DemoDatasetKind } from './features/upload/upload-panel';
 import { ConfigPanel } from './features/configure/config-panel';
+import { OverviewMinimap } from './features/charts/overview-minimap';
 import { QualityTimeline } from './features/charts/quality-timeline';
 import { SignalCharts, type FocusTarget } from './features/charts/signal-charts';
 import { SamplingHistogram } from './features/charts/sampling-histogram';
@@ -63,6 +65,7 @@ export function App() {
   const [rawCsvText, setRawCsvText] = useState<string | null>(null);
   const [config, setConfig] = useState<InspectionConfig | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
+  const [viewRangeMs, setViewRangeMs] = useState<ViewportRangeMs | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +107,7 @@ export function App() {
     setCsv(parsed);
     setConfig(initialConfig);
     setActiveTab('overview');
+    setViewRangeMs(null);
     setFocusTarget(null);
     setError(null);
   };
@@ -163,6 +167,7 @@ export function App() {
       setCsv(parsed);
       setConfig(initialConfig);
       setActiveTab('overview');
+      setViewRangeMs(null);
       setFocusTarget(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load demo dataset.');
@@ -176,12 +181,37 @@ export function App() {
     setCsv(null);
     setConfig(null);
     setActiveTab('overview');
+    setViewRangeMs(null);
     setFocusTarget(null);
     setError(null);
   };
 
+  const handleViewportChange = (next: ViewportRangeMs | null) => {
+    if (!next) {
+      setViewRangeMs((prev) => (prev === null ? prev : null));
+      return;
+    }
+    const fullMin = report?.series.timestampsMs[0];
+    const fullMax = report?.series.timestampsMs[report.series.timestampsMs.length - 1];
+    const clamped =
+      fullMin !== undefined && fullMax !== undefined && fullMax > fullMin
+        ? clampViewportRange(next, fullMin, fullMax)
+        : next;
+    setViewRangeMs((prev) => (rangesNearlyEqual(prev, clamped) ? prev : clamped));
+  };
+
   const handleFocusRegion = (region: RegionHighlight) => {
     setActiveTab('overview');
+    if (report) {
+      const fullMin = report.series.timestampsMs[0] ?? 0;
+      const fullMax = report.series.timestampsMs[report.series.timestampsMs.length - 1] ?? fullMin + 1000;
+      const span = Math.max(500, region.endTimeMs - region.startTimeMs);
+      const pad = Math.max(1000, span * 1.2);
+      handleViewportChange([region.startTimeMs - pad, region.endTimeMs + pad]);
+      if (fullMax <= fullMin) {
+        setViewRangeMs(null);
+      }
+    }
     setFocusTarget({ region, nonce: Date.now() });
   };
 
@@ -347,12 +377,19 @@ export function App() {
 
                 {activeTab === 'overview' && (
                   <div className="space-y-4">
+                    <OverviewMinimap
+                      report={report}
+                      viewRangeMs={viewRangeMs}
+                      onViewportChange={handleViewportChange}
+                    />
                     <QualityTimeline
                       report={report}
                       onFocusRegion={handleFocusRegion}
                     />
                     <SignalCharts
                       report={report}
+                      viewRangeMs={viewRangeMs}
+                      onViewportChange={handleViewportChange}
                       focusTarget={focusTarget}
                       onClearFocus={() => setFocusTarget(null)}
                     />

@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import uPlot from 'uplot';
 import { ImageDown, RotateCcw } from 'lucide-react';
-import { buildDisplayEnvelope, type DisplayRenderMode } from '../../core/display-envelope';
+import {
+  buildDisplayEnvelope,
+  computeRobustYRange,
+  type DisplayRenderMode,
+} from '../../core/display-envelope';
 import {
   chooseDefaultWindowSeconds,
   computeInstantaneousHz,
@@ -257,9 +261,8 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
     report.channels.length === 3 ? 'magnitude' : 'all',
   );
   const [diagMode, setDiagMode] = useState<DiagnosticMode>('sd');
-  const [windowSeconds, setWindowSeconds] = useState<number>(() =>
-    chooseDefaultWindowSeconds(report.durationMs),
-  );
+  const [windowSeconds, setWindowSeconds] = useState<number>(0);
+  const [yScaleMode, setYScaleMode] = useState<'full' | 'focus'>('full');
   const [plotWidthPx, setPlotWidthPx] = useState(900);
   const [viewRangeMs, setViewRangeMs] = useState<[number, number] | null>(null);
   const [resetTick, setResetTick] = useState(0);
@@ -325,15 +328,22 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
 
   const activeRangeMs: [number, number] = viewRangeMs ?? [fullMinMs, fullMaxMs];
 
+  const activeTargetKey =
+    effectiveMode === 'magnitude'
+      ? '__magnitude__'
+      : effectiveMode === 'all'
+        ? report.channels[0] ?? ''
+        : effectiveMode;
+
+  const focusYRange = useMemo(() => {
+    if (effectiveMode === 'all') return null;
+    const raw = ySeriesFull[activeTargetKey] ?? [];
+    return computeRobustYRange(raw);
+  }, [effectiveMode, activeTargetKey, ySeriesFull]);
+
   // Primary display envelope (gap-aware, display-only).
   const primaryEnvelope = useMemo(() => {
-    const targetKey =
-      effectiveMode === 'magnitude'
-        ? '__magnitude__'
-        : effectiveMode === 'all'
-          ? report.channels[0] ?? ''
-          : effectiveMode;
-    const rawValues = ySeriesFull[targetKey] ?? [];
+    const rawValues = ySeriesFull[activeTargetKey] ?? [];
     return buildDisplayEnvelope({
       timestampsMs: report.series.timestampsMs,
       values: rawValues,
@@ -343,10 +353,9 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
       gapThresholdMs,
     });
   }, [
-    effectiveMode,
-    report.channels,
-    report.series.timestampsMs,
+    activeTargetKey,
     ySeriesFull,
+    report.series.timestampsMs,
     activeRangeMs,
     plotWidthPx,
     gapThresholdMs,
@@ -508,7 +517,10 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
           min: activeRangeMs[0] / 1000,
           max: activeRangeMs[1] / 1000,
         },
-        y: { auto: true },
+        y:
+          yScaleMode === 'focus' && focusYRange
+            ? { min: focusYRange.focusMin, max: focusYRange.focusMax, auto: false }
+            : { auto: true },
       },
       axes: [
         { show: false },
@@ -599,6 +611,39 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
             }
             if (report.config.rangeMax !== null) {
               drawHorizontalLine(u, report.config.rangeMax, OKABE_OBSERVED);
+            }
+            if (yScaleMode === 'focus' && focusYRange) {
+              const ctx = u.ctx;
+              const { left, top, width, height } = u.bbox;
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(left, top, width, height);
+              ctx.clip();
+              ctx.fillStyle = OKABE_OBSERVED;
+              const sz = Math.max(4, 5 * devicePixelRatio);
+              for (let i = 0; i < primaryEnvelope.xSeconds.length; i += 1) {
+                const hi = primaryEnvelope.max[i];
+                const lo = primaryEnvelope.min[i];
+                const x = u.valToPos(primaryEnvelope.xSeconds[i]!, 'x', true);
+                if (x < left || x > left + width) continue;
+                if (hi !== null && hi !== undefined && hi > focusYRange.focusMax) {
+                  ctx.beginPath();
+                  ctx.moveTo(x, top + 2);
+                  ctx.lineTo(x - sz * 0.7, top + sz + 2);
+                  ctx.lineTo(x + sz * 0.7, top + sz + 2);
+                  ctx.closePath();
+                  ctx.fill();
+                }
+                if (lo !== null && lo !== undefined && lo < focusYRange.focusMin) {
+                  ctx.beginPath();
+                  ctx.moveTo(x, top + height - 2);
+                  ctx.lineTo(x - sz * 0.7, top + height - sz - 2);
+                  ctx.lineTo(x + sz * 0.7, top + height - sz - 2);
+                  ctx.closePath();
+                  ctx.fill();
+                }
+              }
+              ctx.restore();
             }
           },
         ],
@@ -727,6 +772,8 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
     activeRangeMs,
     plotWidthPx,
     resetTick,
+    yScaleMode,
+    focusYRange,
   ]);
 
   const handleExportPng = () => {
@@ -850,6 +897,21 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {effectiveMode !== 'all' && focusYRange && (
+            <button
+              type="button"
+              onClick={() => setYScaleMode((m) => (m === 'full' ? 'focus' : 'full'))}
+              title="Toggle between full Y-axis range and P1–P99 focus range (off-scale extrema remain marked)"
+              className={`rounded-md border px-2 py-1 text-xs font-medium transition ${
+                yScaleMode === 'focus'
+                  ? 'border-orange-300 bg-orange-50 text-orange-900'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {yScaleMode === 'focus' ? 'Y: Focus (P1–P99)' : 'Y: Full'}
+            </button>
+          )}
+
           <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
             <span>Smooth</span>
             <select
@@ -897,9 +959,19 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
           Hover for values · Drag to zoom
         </span>
         {effectiveMode !== 'all' && (
-          <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-            {resolutionLabel(primaryEnvelope.mode, primaryEnvelope.samplesPerPixel)}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {yScaleMode === 'focus' &&
+              focusYRange &&
+              (focusYRange.offScaleAbove > 0 || focusYRange.offScaleBelow > 0) && (
+                <span className="rounded bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-900">
+                  ▲ {focusYRange.offScaleAbove} above · ▼ {focusYRange.offScaleBelow} below
+                  {' '}(true {focusYRange.trueMin.toFixed(2)} to {focusYRange.trueMax.toFixed(2)})
+                </span>
+              )}
+            <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+              {resolutionLabel(primaryEnvelope.mode, primaryEnvelope.samplesPerPixel)}
+            </span>
+          </div>
         )}
       </div>
 

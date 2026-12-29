@@ -278,3 +278,64 @@ export function buildDisplayEnvelope(
     center,
   };
 }
+
+export interface RobustYRange {
+  focusMin: number;
+  focusMax: number;
+  trueMin: number;
+  trueMax: number;
+  p1: number;
+  p99: number;
+  offScaleAbove: number;
+  offScaleBelow: number;
+}
+
+/**
+ * Computes an optional P1–P99 display Y range so a few extreme spikes do not
+ * squash a stable baseline. Never modifies underlying values.
+ */
+export function computeRobustYRange(
+  values: readonly (number | null)[],
+  paddingFraction = 0.12,
+): RobustYRange | null {
+  const finite: number[] = [];
+  let trueMin = Infinity;
+  let trueMax = -Infinity;
+
+  for (let i = 0; i < values.length; i += 1) {
+    const v = values[i];
+    if (v === null || v === undefined || !Number.isFinite(v)) continue;
+    finite.push(v);
+    if (v < trueMin) trueMin = v;
+    if (v > trueMax) trueMax = v;
+  }
+
+  if (finite.length < 10) return null;
+
+  finite.sort((a, b) => a - b);
+  const p1 = exactQuantile(finite, 0.01);
+  const p99 = exactQuantile(finite, 0.99);
+  const span = Math.max(1e-6, p99 - p1);
+  const pad = span * paddingFraction;
+  const focusMin = p1 - pad;
+  const focusMax = p99 + pad;
+
+  let offScaleAbove = 0;
+  let offScaleBelow = 0;
+  for (let i = 0; i < finite.length; i += 1) {
+    const v = finite[i]!;
+    if (v > focusMax) offScaleAbove += 1;
+    else if (v < focusMin) offScaleBelow += 1;
+  }
+
+  return {
+    focusMin,
+    focusMax,
+    trueMin,
+    trueMax,
+    p1,
+    p99,
+    offScaleAbove,
+    offScaleBelow,
+  };
+}

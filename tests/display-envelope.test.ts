@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDisplayEnvelope,
+  computeRobustYRange,
   splitContinuousSegments,
 } from '../src/core/display-envelope';
 
@@ -135,5 +136,20 @@ describe('buildDisplayEnvelope', () => {
     });
     expect(env.mode).toBe('hybrid');
     expect(env.samplesPerPixel).toBeCloseTo(3, 1);
+  });
+
+  it('computes robust P1–P99 focus range and counts off-scale extreme spikes without hiding true extrema', () => {
+    const values = Array.from({ length: 500 }, (_, i) => 9.81 + Math.sin(i * 0.2) * 0.15);
+    values[100] = 85.0; // extreme positive spike
+    values[300] = -40.0; // extreme negative spike
+
+    const range = computeRobustYRange(values);
+    expect(range).not.toBeNull();
+    expect(range!.trueMax).toBe(85.0);
+    expect(range!.trueMin).toBe(-40.0);
+    expect(range!.focusMax).toBeLessThan(12);
+    expect(range!.focusMin).toBeGreaterThan(8);
+    expect(range!.offScaleAbove).toBe(1);
+    expect(range!.offScaleBelow).toBe(1);
   });
 });

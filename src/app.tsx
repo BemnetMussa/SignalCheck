@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Activity, Download, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Activity, Download, FileJson, RotateCcw, ShieldCheck } from 'lucide-react';
 import { parseCsvFile, parseCsvString, profileColumns } from './core/csv-parser';
 import { detectTimestampColumn } from './core/timestamp';
 import {
@@ -11,6 +11,7 @@ import { applySensorPreset } from './core/presets';
 import { runInspection } from './core/run-inspection';
 import { computeContinuityPercent } from './core/signal-stats';
 import { downloadHtmlReport } from './core/report-html';
+import { downloadJsonManifest } from './core/report-json';
 import { formatDuration, formatHz } from './shared/format';
 import {
   DEFAULT_THRESHOLDS,
@@ -183,14 +184,24 @@ export function App() {
             </div>
 
             {report && config && config.timestampFormat !== 'unknown' && (
-              <button
-                type="button"
-                onClick={() => downloadHtmlReport(report)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Report
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => downloadJsonManifest(report)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <FileJson className="h-3.5 w-3.5" aria-hidden="true" />
+                  JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadHtmlReport(report)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Report
+                </button>
+              </>
             )}
 
             {csv && (

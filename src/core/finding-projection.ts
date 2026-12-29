@@ -1,4 +1,4 @@
-import type { Finding, FindingSeverity, RegionHighlight } from './types';
+import type { Finding, FindingSeverity, ParameterBasis, RegionHighlight } from './types';
 
 export type QcLane = 'observed' | 'heuristic';
 
@@ -39,8 +39,19 @@ export interface TwoLaneProjectionResult {
   totalItems: number;
 }
 
-export function classifyRegionLane(kind: RegionHighlight['kind']): QcLane {
+/**
+ * Classifies regions into Observed (Lane A) vs Heuristic (Lane B).
+ * Out-of-range values belong in Observed only when backed by validated/manufacturer/
+ * explicit configured bounds; physiological plausibility heuristics belong in Heuristic.
+ */
+export function classifyRegionLane(
+  kind: RegionHighlight['kind'],
+  parameterBasis?: ParameterBasis,
+): QcLane {
   if (kind === 'spike') {
+    return 'heuristic';
+  }
+  if (kind === 'out-of-range' && parameterBasis === 'heuristic') {
     return 'heuristic';
   }
   return 'observed';
@@ -92,7 +103,7 @@ export function projectFindingsToPixels(
       const region = finding.regions[i]!;
       if (region.endTimeMs < viewMinMs || region.startTimeMs > viewMaxMs) continue;
 
-      const lane = classifyRegionLane(region.kind);
+      const lane = classifyRegionLane(region.kind, finding.parameterBasis);
       const clippedStart = Math.max(viewMinMs, region.startTimeMs);
       const clippedEnd = Math.min(viewMaxMs, Math.max(region.startTimeMs, region.endTimeMs));
       const trueLeftPx = ((clippedStart - viewMinMs) / spanMs) * plotWidthPx;

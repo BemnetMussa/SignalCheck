@@ -56,6 +56,10 @@ export function splitContinuousSegments(
   return segments;
 }
 
+/**
+ * Linear interpolation quantile (R/Hyndman-Fan Type 7; matches NumPy default).
+ * pos = (n - 1) * q, interpolating linearly between floor(pos) and ceil(pos).
+ */
 function exactQuantile(sorted: number[], q: number): number {
   const n = sorted.length;
   if (n === 0) return Number.NaN;

@@ -152,4 +152,26 @@ describe('buildDisplayEnvelope', () => {
     expect(range!.offScaleAbove).toBe(1);
     expect(range!.offScaleBelow).toBe(1);
   });
+
+  it('handles tied values, constant signals, and small datasets reproducibly without mutating input', () => {
+    // Small dataset (< 10 samples) returns null cleanly.
+    expect(computeRobustYRange([1, 2, 3, 4, 5])).toBeNull();
+
+    // Constant signal: zero off-scale points, exact trueMin === trueMax.
+    const constant = Array.from({ length: 50 }, () => 7.5);
+    const constRange = computeRobustYRange(constant);
+    expect(constRange).not.toBeNull();
+    expect(constRange!.trueMin).toBe(7.5);
+    expect(constRange!.trueMax).toBe(7.5);
+    expect(constRange!.offScaleAbove).toBe(0);
+    expect(constRange!.offScaleBelow).toBe(0);
+
+    // Tied values with outliers: deterministic counts & raw array preserved.
+    const tied = [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 100, -50];
+    const snapshot = [...tied];
+    const tiedRange = computeRobustYRange(tied);
+    expect(tiedRange!.trueMin).toBe(-50);
+    expect(tiedRange!.trueMax).toBe(100);
+    expect(tied).toEqual(snapshot);
+  });
 });

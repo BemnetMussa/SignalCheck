@@ -335,6 +335,7 @@ export function SignalCharts({ report, focusTarget, onClearFocus }: SignalCharts
         ? report.channels[0] ?? ''
         : effectiveMode;
 
+  // Cached strictly per channel/dataset load (never recomputed on zoom, pan, or resize).
   const focusYRange = useMemo(() => {
     if (effectiveMode === 'all') return null;
     const raw = ySeriesFull[activeTargetKey] ?? [];

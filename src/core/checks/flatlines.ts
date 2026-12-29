@@ -71,7 +71,9 @@ export function checkFlatlines(
     if (regions.length > 0) {
       findings.push({
         id: `flatline-${channelName}`,
+        ruleId: 'SC-STB-001',
         category: 'stability',
+        status: 'flagged',
         severity: 'warning',
         title: `Flatlined segment(s) in ${channelName}`,
         channel: channelName,
@@ -80,6 +82,10 @@ export function checkFlatlines(
         whyItMatters:
           'Flatlines often indicate a frozen sensor buffer, hardware clipping/saturation, or a device held completely idle with repeated cached values.',
         method: `Scanned consecutive finite values staying within ±${flatlineEpsilon} of the run anchor for ≥ ${flatlineMinSamples} samples.`,
+        parameterBasis: 'heuristic',
+        evidenceSource: 'SaQC flagConstants/flagPlateaus concept; SignalCheck preset defaults',
+        affectedAnalyses: ['Variance/SD features', 'Entropy/activity metrics', 'ML training windows'],
+        recommendation: 'Cross-check against the Rolling SD track and recording context to distinguish stationary behavior/non-wear from a frozen sensor.',
         examples,
         regions,
       });
@@ -89,13 +95,19 @@ export function checkFlatlines(
   if (findings.length === 0) {
     findings.push({
       id: 'stability-pass',
+      ruleId: 'SC-STB-000',
       category: 'stability',
-      severity: 'pass',
+      status: 'pass',
+      severity: 'info',
       title: 'No flatlined channels detected',
       count: 0,
       summary: `No consecutive constant runs of ${flatlineMinSamples}+ samples were found across ${series.channelNames.length} channel(s).`,
       whyItMatters: 'Active signal variation confirms sensors were updating normally.',
       method: `Checked consecutive finite values within ±${flatlineEpsilon} for ≥ ${flatlineMinSamples} samples.`,
+      parameterBasis: 'heuristic',
+      evidenceSource: 'SaQC flagConstants/flagPlateaus concept',
+      affectedAnalyses: [],
+      recommendation: 'No action needed for signal stability.',
       examples: [],
       regions: [],
     });

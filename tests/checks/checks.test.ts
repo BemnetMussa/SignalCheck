@@ -21,7 +21,7 @@ describe('runInspection on clean dataset', () => {
     const report = runInspection(csv, makeConfig());
 
     expect(report.sampling.estimatedHz).toBeCloseTo(50, 1);
-    expect(report.findings.every((f) => f.severity === 'pass')).toBe(true);
+    expect(report.findings.every((f) => f.status === 'pass')).toBe(true);
     expect(report.highlights).toHaveLength(0);
   });
 });

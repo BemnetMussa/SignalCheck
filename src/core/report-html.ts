@@ -1,5 +1,5 @@
 import { formatBytes, formatDuration, formatHz } from '../shared/format';
-import type { FindingSeverity, InspectionReport } from './types';
+import type { CheckStatus, FindingSeverity, InspectionReport } from './types';
 
 function escapeHtml(value: string): string {
   return value
@@ -10,40 +10,55 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-function severityLabel(severity: FindingSeverity): string {
-  if (severity === 'warning') return 'Attention';
-  if (severity === 'info') return 'Review';
-  return 'OK';
+function badgeLabel(status: CheckStatus, severity: FindingSeverity): string {
+  if (status === 'pass') return 'Pass';
+  if (status === 'not-assessed') return 'Not assessed';
+  if (status === 'not-applicable') return 'N/A';
+  if (severity === 'critical') return 'Critical';
+  if (severity === 'moderate') return 'Moderate';
+  if (severity === 'warning') return 'Warning';
+  return 'Info';
 }
 
-function severityClass(severity: FindingSeverity): string {
+function badgeClass(status: CheckStatus, severity: FindingSeverity): string {
+  if (status === 'pass') return 'badge-pass';
+  if (severity === 'critical') return 'badge-critical';
+  if (severity === 'moderate') return 'badge-moderate';
   if (severity === 'warning') return 'badge-warning';
-  if (severity === 'info') return 'badge-info';
-  return 'badge-pass';
+  return 'badge-info';
 }
 
 export function generateHtmlReport(report: InspectionReport): string {
-  const issueCount = report.findings.filter((f) => f.severity !== 'pass').length;
+  const issueCount = report.findings.filter((f) => f.status === 'flagged').length;
   const rowsHtml = report.findings
     .map((f) => {
       const examplesHtml =
         f.examples.length > 0
           ? `<ul class="examples">${f.examples.map((ex) => `<li>${escapeHtml(ex)}</li>`).join('')}</ul>`
           : '';
+      const affectedHtml =
+        f.affectedAnalyses.length > 0
+          ? `<p class="meta"><strong>Affected analyses:</strong> ${escapeHtml(f.affectedAnalyses.join(', '))}</p>`
+          : '';
       return `
         <article class="finding">
           <header class="finding-head">
             <div>
-              <h3>${escapeHtml(f.title)}</h3>
-              <span class="meta">${escapeHtml(f.category)}${f.count > 0 ? ` · ${f.count}` : ''}</span>
+              <h3>${escapeHtml(f.ruleId)} · ${escapeHtml(f.title)}</h3>
+              <span class="meta">${escapeHtml(f.category)} · ${escapeHtml(f.parameterBasis)}${f.count > 0 ? ` · ${f.count}` : ''}</span>
             </div>
-            <span class="badge ${severityClass(f.severity)}">${severityLabel(f.severity)}</span>
+            <span class="badge ${badgeClass(f.status, f.severity)}">${badgeLabel(f.status, f.severity)}</span>
           </header>
           <p class="summary">${escapeHtml(f.summary)}</p>
           <div class="grid-2">
             <div><strong>Why it matters</strong><p>${escapeHtml(f.whyItMatters)}</p></div>
             <div><strong>Detection method</strong><p>${escapeHtml(f.method)}</p></div>
           </div>
+          <div class="grid-2" style="margin-top:8px;">
+            <div><strong>Recommendation</strong><p>${escapeHtml(f.recommendation)}</p></div>
+            <div><strong>Source</strong><p>${escapeHtml(f.evidenceSource)}</p></div>
+          </div>
+          ${affectedHtml}
           ${examplesHtml}
         </article>`;
     })
@@ -129,6 +144,8 @@ export function generateHtmlReport(report: InspectionReport): string {
     .badge-pass { background: #d1fae5; color: #065f46; }
     .badge-info { background: #e0f2fe; color: #075985; }
     .badge-warning { background: #fef3c7; color: #92400e; }
+    .badge-moderate { background: #ffedd5; color: #9a3412; }
+    .badge-critical { background: #ffe4e6; color: #9f1239; }
     .summary { margin: 10px 0; font-size: 13px; color: #1e293b; }
     .grid-2 {
       display: grid;

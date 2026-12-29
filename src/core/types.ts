@@ -21,7 +21,15 @@ export type CheckCategory =
 
 export type SensorPresetId = 'imu' | 'biometrics' | 'environment' | 'custom';
 
-export type FindingSeverity = 'pass' | 'info' | 'warning';
+export type FindingSeverity = 'critical' | 'moderate' | 'warning' | 'info';
+
+export type CheckStatus = 'pass' | 'flagged' | 'not-assessed' | 'not-applicable';
+
+export type ParameterBasis =
+  | 'validated'
+  | 'manufacturer-spec'
+  | 'library-default'
+  | 'heuristic';
 
 export interface ParsedCsvData {
   fileName: string;
@@ -82,7 +90,9 @@ export interface RegionHighlight {
 
 export interface Finding {
   id: string;
+  ruleId: string;
   category: CheckCategory;
+  status: CheckStatus;
   severity: FindingSeverity;
   title: string;
   channel?: string;
@@ -90,6 +100,10 @@ export interface Finding {
   summary: string;
   whyItMatters: string;
   method: string;
+  parameterBasis: ParameterBasis;
+  evidenceSource: string;
+  affectedAnalyses: string[];
+  recommendation: string;
   examples: string[];
   regions: RegionHighlight[];
 }

@@ -72,8 +72,10 @@ export function checkSpikes(
     if (regions.length > 0) {
       findings.push({
         id: `spikes-${channelName}`,
+        ruleId: 'SC-SPK-001',
         category: 'spikes',
-        severity: 'info',
+        status: 'flagged',
+        severity: 'warning',
         title: `Unusual spike candidates in ${channelName}`,
         channel: channelName,
         count: regions.length,
@@ -81,6 +83,10 @@ export function checkSpikes(
         whyItMatters:
           'Extreme values may be sensor glitches or genuine high-impact motion (like drops or jumps). Review highlighted points before dropping them.',
         method: `Modified Z-score = 0.6745 × (x − median) / MAD, flagging |Mz| > ${threshold}.`,
+        parameterBasis: 'heuristic',
+        evidenceSource: 'Iglewicz & Hoaglin (1993) Modified Z-score formulation (conservative threshold)',
+        affectedAnalyses: ['Mean/SD summary statistics', 'Peak detection', 'Model scaling/normalization'],
+        recommendation: 'Inspect flagged samples visually against surrounding context before treating them as corrupted measurements.',
         examples,
         regions,
       });
@@ -90,13 +96,19 @@ export function checkSpikes(
   if (findings.length === 0) {
     findings.push({
       id: 'spikes-pass',
+      ruleId: 'SC-SPK-000',
       category: 'spikes',
-      severity: 'pass',
+      status: 'pass',
+      severity: 'info',
       title: 'No unusual spike candidates detected',
       count: 0,
       summary: `No samples exceeded |Modified Z-score| > ${threshold} across ${series.channelNames.length} channel(s).`,
       whyItMatters: 'Values sit consistently relative to each channel’s typical spread.',
       method: `Modified Z-score = 0.6745 × (x − median) / MAD, threshold ${threshold}.`,
+      parameterBasis: 'heuristic',
+      evidenceSource: 'Iglewicz & Hoaglin (1993) Modified Z-score formulation',
+      affectedAnalyses: [],
+      recommendation: 'No action needed for extreme spikes.',
       examples: [],
       regions: [],
     });

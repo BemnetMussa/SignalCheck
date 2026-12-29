@@ -61,14 +61,20 @@ export function checkTimestamps(
   if (unorderedCount > 0) {
     findings.push({
       id: 'unordered-timestamps',
+      ruleId: 'SC-TIM-001',
       category: 'timing',
-      severity: 'warning',
+      status: 'flagged',
+      severity: 'critical',
       title: 'Unordered timestamps',
       count: unorderedCount,
       summary: `Found ${unorderedCount} backwards time jump(s) in raw row order. Gap, flatline, and spike checks were run on a chronologically sorted view in memory (your file is untouched).`,
       whyItMatters:
         'Out-of-order samples corrupt rolling windows, derivatives, and resampling if fed directly into time-series models.',
       method: 'Compared each valid raw timestamp against the preceding valid timestamp (curr < prev).',
+      parameterBasis: 'validated',
+      evidenceSource: 'TsQuality timeliness/consistency checks',
+      affectedAnalyses: ['Derivatives', 'Rolling windows', 'Resampling', 'Sequence models'],
+      recommendation: 'Verify why rows arrived out of order (multi-thread logging or clock resets) and sort explicitly before modeling.',
       examples: unorderedExamples,
       regions: unorderedRegions,
     });
@@ -104,14 +110,20 @@ export function checkTimestamps(
   if (duplicateCount > 0) {
     findings.push({
       id: 'duplicate-timestamps',
+      ruleId: 'SC-TIM-002',
       category: 'timing',
-      severity: 'warning',
+      status: 'flagged',
+      severity: 'moderate',
       title: 'Duplicate timestamps',
       count: duplicateCount,
       summary: `Found ${duplicateCount} repeated timestamp(s).`,
       whyItMatters:
         'Duplicate timestamps often indicate re-transmitted packets or logging glitches and can bias frequency estimates or crash interpolation.',
       method: 'Sorted valid timestamps chronologically and counted consecutive equal values (Δt = 0).',
+      parameterBasis: 'validated',
+      evidenceSource: 'TsQuality consistency dimension',
+      affectedAnalyses: ['Interpolation', 'Resampling', 'Rate estimation'],
+      recommendation: 'Inspect whether duplicates hold identical values (safe to deduplicate) or conflicting readings (requires domain review).',
       examples: duplicateExamples,
       regions: duplicateRegions,
     });
@@ -199,14 +211,20 @@ export function checkTimestamps(
       const totalGapMs = gapRegions.reduce((s, r) => s + (r.endTimeMs - r.startTimeMs), 0);
       findings.push({
         id: 'timestamp-gaps',
+        ruleId: 'SC-TIM-003',
         category: 'timing',
-        severity: 'warning',
+        status: 'flagged',
+        severity: 'moderate',
         title: 'Missing time intervals (gaps)',
         count: gapRegions.length,
         summary: `Detected ${gapRegions.length} gap(s) exceeding ${config.gapFactor}× the ${config.expectedHz ? 'expected' : 'median'} period (${gapThresholdMs.toFixed(1)} ms), totaling ${formatDuration(totalGapMs)}.`,
         whyItMatters:
           'Long pauses or dropped bursts break continuous-time assumptions in sliding windows, filters, and sequence models.',
         method: `Flagged consecutive positive intervals where Δt > ${config.gapFactor} × ${expectedPeriodMs.toFixed(2)} ms.`,
+        parameterBasis: 'heuristic',
+        evidenceSource: 'TsQuality completeness/timeliness; SignalCheck configurable factor',
+        affectedAnalyses: ['Continuous sliding windows', 'FFT/spectral features', 'Sequence models'],
+        recommendation: 'Segment the recording around large gaps or document missing intervals rather than interpolating blindly across dropouts.',
         examples: gapExamples,
         regions: gapRegions,
       });
@@ -218,14 +236,20 @@ export function checkTimestamps(
       if (relDiff > 0.1) {
         findings.push({
           id: 'sampling-rate-mismatch',
+          ruleId: 'SC-TIM-004',
           category: 'timing',
-          severity: 'warning',
+          status: 'flagged',
+          severity: 'moderate',
           title: 'Observed sampling rate differs from expected',
           count: 1,
           summary: `Median observed rate is ${formatHz(estimatedHz)}, which is ${(relDiff * 100).toFixed(1)}% away from the expected ${formatHz(config.expectedHz)}.`,
           whyItMatters:
             'Using the wrong sampling rate skews frequency bands, step counts, and window durations.',
           method: 'Compared median positive interval (1000 / median Δt) against user-specified expectedHz (>10% tolerance).',
+          parameterBasis: 'heuristic',
+          evidenceSource: 'SignalCheck configurable engineering heuristic',
+          affectedAnalyses: ['Frequency-domain filters', 'Window lengths', 'Step/cadence metrics'],
+          recommendation: 'Confirm the device logging configuration and update expectedHz or resample explicitly before frequency analysis.',
           examples: [`Expected ${formatHz(config.expectedHz)}, measured ${formatHz(estimatedHz)}`],
           regions: [],
         });
@@ -233,7 +257,6 @@ export function checkTimestamps(
     }
 
     // 6. Check sampling jitter using Coefficient of Variation (CV).
-    // Compute jitter on non-gap intervals so one huge gap doesn't masquerade as jitter everywhere.
     const regularDeltas = positiveDeltas.filter((d) => d <= gapThresholdMs);
     if (regularDeltas.length > 5) {
       const regMean = regularDeltas.reduce((s, d) => s + d, 0) / regularDeltas.length;
@@ -244,14 +267,20 @@ export function checkTimestamps(
       if (regCv > config.jitterCvThreshold) {
         findings.push({
           id: 'sampling-jitter',
+          ruleId: 'SC-TIM-005',
           category: 'timing',
-          severity: 'info',
+          status: 'flagged',
+          severity: 'warning',
           title: 'Irregular sampling / jitter detected',
           count: 1,
           summary: `Outside of large gaps, interval variation (CV) is ${(regCv * 100).toFixed(1)}% (threshold ${(config.jitterCvThreshold * 100).toFixed(0)}%).`,
           whyItMatters:
             'Smartphone OS schedulers frequently produce jittery timestamps; spectral analysis (FFT) assumes uniform spacing unless resampled.',
           method: `Computed CV = std(Δt) / mean(Δt) over non-gap intervals (Δt ≤ ${gapThresholdMs.toFixed(1)} ms).`,
+          parameterBasis: 'heuristic',
+          evidenceSource: 'SignalCheck configurable engineering heuristic',
+          affectedAnalyses: ['FFT/PSD spectral analysis', 'Uniform-grid FIR/IIR filters'],
+          recommendation: 'Inspect the Sampling (Δt) histogram and Instant rate Hz track; resample onto a uniform grid before FFT.',
           examples: [
             `min=${minDeltaMs?.toFixed(1)} ms, median=${medianDeltaMs?.toFixed(1)} ms, p95=${p95DeltaMs?.toFixed(1)} ms, max=${maxDeltaMs?.toFixed(1)} ms`,
           ],
@@ -264,13 +293,19 @@ export function checkTimestamps(
   if (findings.length === 0) {
     findings.push({
       id: 'timing-pass',
+      ruleId: 'SC-TIM-000',
       category: 'timing',
-      severity: 'pass',
+      status: 'pass',
+      severity: 'info',
       title: 'Timestamps and sampling rate look consistent',
       count: 0,
       summary: `No duplicates, reversals, or gaps above ${config.gapFactor}× period. Median rate: ${formatHz(estimatedHz)}.`,
       whyItMatters: 'Regular, monotonic timestamps support reliable windowing, filtering, and feature extraction.',
       method: 'Checked monotonicity, Δt = 0 duplicates, gap threshold, and non-gap interval CV.',
+      parameterBasis: 'heuristic',
+      evidenceSource: 'TsQuality timeliness/consistency checks',
+      affectedAnalyses: [],
+      recommendation: 'No action needed for timing integrity.',
       examples: [],
       regions: [],
     });

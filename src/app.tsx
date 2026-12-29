@@ -71,7 +71,7 @@ export function App() {
   }, [csv, config]);
 
   const issueCount = useMemo(
-    () => (report ? report.findings.filter((f) => f.severity !== 'pass').length : 0),
+    () => (report ? report.findings.filter((f) => f.status === 'flagged').length : 0),
     [report],
   );
 

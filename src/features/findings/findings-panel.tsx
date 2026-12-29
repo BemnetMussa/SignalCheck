@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertOctagon,
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
@@ -9,8 +10,8 @@ import {
 } from 'lucide-react';
 import type {
   Finding,
-  FindingSeverity,
   InspectionReport,
+  ParameterBasis,
   RegionHighlight,
 } from '../../core/types';
 
@@ -19,27 +20,50 @@ interface FindingsPanelProps {
   onFocusRegion?: (region: RegionHighlight) => void;
 }
 
-function severityBadge(severity: FindingSeverity) {
-  if (severity === 'warning') {
+const BASIS_LABELS: Record<ParameterBasis, string> = {
+  validated: 'Published/validated',
+  'manufacturer-spec': 'Manufacturer spec',
+  'library-default': 'Library default',
+  heuristic: 'Engineering heuristic',
+};
+
+function findingBadge(finding: Finding) {
+  if (finding.status === 'pass') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
-        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-        Attention
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">
+        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+        Pass
       </span>
     );
   }
-  if (severity === 'info') {
+  if (finding.severity === 'critical') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">
-        <Info className="h-3 w-3" aria-hidden="true" />
-        Review
+      <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-900">
+        <AlertOctagon className="h-3 w-3" aria-hidden="true" />
+        Critical
+      </span>
+    );
+  }
+  if (finding.severity === 'moderate') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-900">
+        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+        Moderate
+      </span>
+    );
+  }
+  if (finding.severity === 'warning') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+        Warning
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">
-      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-      OK
+    <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">
+      <Info className="h-3 w-3" aria-hidden="true" />
+      Info
     </span>
   );
 }
@@ -68,6 +92,9 @@ function FindingRow({
           ) : (
             <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
           )}
+          <span className="hidden shrink-0 font-mono text-[10px] text-slate-400 sm:inline">
+            {finding.ruleId}
+          </span>
           <span className="truncate text-sm font-medium text-slate-900">
             {finding.title}
           </span>
@@ -99,7 +126,7 @@ function FindingRow({
               Jump
             </span>
           )}
-          {severityBadge(finding.severity)}
+          {findingBadge(finding)}
         </div>
       </button>
 
@@ -116,6 +143,36 @@ function FindingRow({
               <p className="mt-0.5 leading-relaxed text-slate-600">{finding.method}</p>
             </div>
           </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <p className="font-semibold text-slate-900">Recommendation</p>
+              <p className="mt-0.5 leading-relaxed text-slate-600">{finding.recommendation}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-slate-900">Basis &amp; source</p>
+              <p className="mt-0.5 leading-relaxed text-slate-600">
+                <span className="font-medium text-slate-800">
+                  {BASIS_LABELS[finding.parameterBasis]}
+                </span>{' '}
+                · {finding.evidenceSource}
+              </p>
+            </div>
+          </div>
+
+          {finding.affectedAnalyses.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-slate-900">Affected analyses:</span>
+              {finding.affectedAnalyses.map((item) => (
+                <span
+                  key={item}
+                  className="rounded bg-slate-200/70 px-2 py-0.5 text-[11px] text-slate-700"
+                >
+                  {item}
+                </span>
+              ))}
+            </div>
+          )}
 
           {finding.examples.length > 0 && (
             <ul className="list-inside list-disc space-y-0.5 text-slate-600">
@@ -147,15 +204,15 @@ function FindingRow({
 }
 
 /**
- * Compact findings list: issues start collapsed to 1-line scannable rows,
+ * Compact findings list: flagged findings start collapsed to 1-line scannable rows,
  * and passing checks are tucked under a quiet disclosure toggle.
  */
 export function FindingsPanel({ report, onFocusRegion }: FindingsPanelProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [showPassed, setShowPassed] = useState(false);
 
-  const issueFindings = report.findings.filter((f) => f.severity !== 'pass');
-  const passedFindings = report.findings.filter((f) => f.severity === 'pass');
+  const flaggedFindings = report.findings.filter((f) => f.status === 'flagged');
+  const passedFindings = report.findings.filter((f) => f.status === 'pass');
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -173,9 +230,9 @@ export function FindingsPanel({ report, onFocusRegion }: FindingsPanelProps) {
     <section className="space-y-2.5">
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {issueFindings.length === 0
+          {flaggedFindings.length === 0
             ? 'Findings — all checks passed'
-            : `Findings (${issueFindings.length} to review)`}
+            : `Findings (${flaggedFindings.length} flagged)`}
         </h3>
         {passedFindings.length > 0 && (
           <button
@@ -190,9 +247,9 @@ export function FindingsPanel({ report, onFocusRegion }: FindingsPanelProps) {
         )}
       </div>
 
-      {issueFindings.length > 0 && (
+      {flaggedFindings.length > 0 && (
         <div className="space-y-1.5">
-          {issueFindings.map((finding) => (
+          {flaggedFindings.map((finding) => (
             <FindingRow
               key={finding.id}
               finding={finding}
@@ -204,7 +261,7 @@ export function FindingsPanel({ report, onFocusRegion }: FindingsPanelProps) {
         </div>
       )}
 
-      {(showPassed || issueFindings.length === 0) && passedFindings.length > 0 && (
+      {(showPassed || flaggedFindings.length === 0) && passedFindings.length > 0 && (
         <div className="space-y-1.5">
           {passedFindings.map((finding) => (
             <FindingRow

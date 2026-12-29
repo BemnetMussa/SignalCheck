@@ -59,8 +59,10 @@ export function checkRangeBounds(
     if (regions.length > 0) {
       findings.push({
         id: `range-${channelName}`,
+        ruleId: 'SC-RNG-001',
         category: 'range',
-        severity: 'warning',
+        status: 'flagged',
+        severity: 'moderate',
         title: `Out-of-range values in ${channelName}`,
         channel: channelName,
         count: regions.length,
@@ -68,6 +70,10 @@ export function checkRangeBounds(
         whyItMatters:
           'Readings outside plausible physical limits usually indicate sensor dropouts, encoding errors (e.g., -1 sentinel values), or wrong units.',
         method: `Checked each finite sample against configured bounds (${boundsLabel}).`,
+        parameterBasis: 'heuristic',
+        evidenceSource: 'TsQuality validity dimension; SaQC flagRange',
+        affectedAnalyses: ['Summary statistics', 'Thresholding/classification', 'Feature scaling'],
+        recommendation: 'Verify device units and confirm whether out-of-range values represent sentinel error codes before excluding them.',
         examples,
         regions,
       });
@@ -77,13 +83,19 @@ export function checkRangeBounds(
   if (findings.length === 0) {
     findings.push({
       id: 'range-pass',
+      ruleId: 'SC-RNG-000',
       category: 'range',
-      severity: 'pass',
+      status: 'pass',
+      severity: 'info',
       title: 'All values within configured range',
       count: 0,
       summary: `Every finite reading stayed within (${boundsLabel}) across ${series.channelNames.length} channel(s).`,
       whyItMatters: 'Values fall within plausible physical limits for this sensor type.',
       method: `Checked each finite sample against configured bounds (${boundsLabel}).`,
+      parameterBasis: 'heuristic',
+      evidenceSource: 'TsQuality validity dimension; SaQC flagRange',
+      affectedAnalyses: [],
+      recommendation: 'No action needed for configured range bounds.',
       examples: [],
       regions: [],
     });

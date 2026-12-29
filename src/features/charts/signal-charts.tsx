@@ -11,7 +11,9 @@ import {
   computeInstantaneousHz,
   computeRollingStats,
 } from '../../core/signal-stats';
+import { buildQualityManifest } from '../../core/report-json';
 import { formatTimestampLabel } from '../../core/timestamp';
+import { formatDuration, formatHz } from '../../shared/format';
 import { rangesNearlyEqual, type ViewportRangeMs } from '../../core/viewport';
 import type { InspectionReport, RegionHighlight } from '../../core/types';
 
@@ -787,11 +789,13 @@ export function SignalCharts({
     const dCanvas = diagPlotRef.current?.ctx.canvas;
     if (!sCanvas || !dCanvas) return;
 
+    const manifest = buildQualityManifest(report);
     const pad = 32;
-    const headerH = 62;
+    const headerH = 66;
     const gapH = 26;
+    const footerH = 44;
     const outW = Math.max(sCanvas.width, dCanvas.width) + pad * 2;
-    const outH = headerH + sCanvas.height + gapH + dCanvas.height + pad;
+    const outH = headerH + sCanvas.height + gapH + dCanvas.height + footerH + pad;
 
     const out = document.createElement('canvas');
     out.width = outW;
@@ -804,7 +808,7 @@ export function SignalCharts({
 
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 24px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText(`SignalCheck QC — ${report.fileName}`, pad, 32);
+    ctx.fillText(`SignalCheck QC — ${manifest.file.name}`, pad, 32);
 
     ctx.fillStyle = '#475569';
     ctx.font = '14px ui-sans-serif, system-ui, sans-serif';
@@ -818,7 +822,9 @@ export function SignalCharts({
       effectiveMode === 'all'
         ? 'Native multi-channel'
         : resolutionLabel(primaryEnvelope.mode, primaryEnvelope.samplesPerPixel);
-    ctx.fillText(`${modeLabel} · ${renderDisclosure}`, pad, 54);
+    const yDisclosure = yScaleMode === 'focus' ? ' · Y: Focus (P1–P99)' : ' · Y: Full';
+    const smoothDisclosure = windowSeconds > 0 ? ` · ${windowSeconds}s rolling mean` : '';
+    ctx.fillText(`${modeLabel} · ${renderDisclosure}${yDisclosure}${smoothDisclosure}`, pad, 54);
 
     ctx.drawImage(sCanvas, pad, headerH);
     ctx.fillStyle = '#475569';
@@ -831,6 +837,20 @@ export function SignalCharts({
       headerH + sCanvas.height + 18,
     );
     ctx.drawImage(dCanvas, pad, headerH + sCanvas.height + gapH);
+
+    const footerY = headerH + sCanvas.height + gapH + dCanvas.height + 22;
+    ctx.fillStyle = '#64748b';
+    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText(
+      `Duration: ${formatDuration(manifest.file.durationMs)} · Samples: ${manifest.file.validTimestampRows}/${manifest.file.totalRows} · Rate: ${formatHz(manifest.sampling.estimatedHz)} (expected: ${formatHz(manifest.sampling.expectedHz)}) · Time: ${manifest.timestamp.format} (${manifest.timestamp.origin}/${manifest.timestamp.precision})`,
+      pad,
+      footerY,
+    );
+    ctx.fillText(
+      `SignalCheck v${manifest.appVersion} (manifest ${manifest.schemaVersion}) · Observed (#D55E00) vs Heuristic (#E69F00) · Flagged: ${manifest.summary.flagged} · Raw data unmodified`,
+      pad,
+      footerY + 18,
+    );
 
     const link = document.createElement('a');
     const safeName = report.fileName.replace(/\.csv$/i, '').replace(/[^a-zA-Z0-9_-]+/g, '-');

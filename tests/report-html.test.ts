@@ -22,5 +22,7 @@ describe('generateHtmlReport', () => {
     expect(html).not.toContain('<script>');
     expect(html).toContain('Constant/flatlined segment(s) in acc_z');
     expect(html).toContain('Missing time intervals (gaps)');
+    expect(html).toContain('manifest schema 1.0.0');
+    expect(html).toContain('Okabe–Ito');
   });
 });

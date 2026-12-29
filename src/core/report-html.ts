@@ -1,3 +1,4 @@
+import { buildQualityManifest } from './report-json';
 import { formatBytes, formatDuration, formatHz } from '../shared/format';
 import type { CheckStatus, FindingSeverity, InspectionReport } from './types';
 
@@ -29,7 +30,8 @@ function badgeClass(status: CheckStatus, severity: FindingSeverity): string {
 }
 
 export function generateHtmlReport(report: InspectionReport): string {
-  const issueCount = report.findings.filter((f) => f.status === 'flagged').length;
+  const manifest = buildQualityManifest(report);
+  const issueCount = manifest.summary.flagged;
   const rowsHtml = report.findings
     .map((f) => {
       const examplesHtml =
@@ -217,10 +219,12 @@ export function generateHtmlReport(report: InspectionReport): string {
     ${rowsHtml}
 
     <footer>
-      Timestamp column: <code>${escapeHtml(report.timestampColumn)}</code> (${escapeHtml(report.timestampFormat)}).
+      <strong>Provenance:</strong> SignalCheck v${escapeHtml(manifest.appVersion)} (manifest schema ${escapeHtml(manifest.schemaVersion)}).
+      Timestamp: <code>${escapeHtml(manifest.timestamp.column)}</code> (${escapeHtml(manifest.timestamp.format)}, origin=${escapeHtml(manifest.timestamp.origin)}, precision=${escapeHtml(manifest.timestamp.precision)})${manifest.timestamp.originTimestampRaw ? `, anchor=${escapeHtml(manifest.timestamp.originTimestampRaw)}` : ''}.
       Thresholds: gap &gt; ${report.config.gapFactor}× period, jitter CV &gt; ${report.config.jitterCvThreshold},
       flatline ≥ ${report.config.flatlineMinSamples} samples (±${report.config.flatlineEpsilon}),
       spike |Modified Z-score| &gt; ${report.config.spikeModifiedZThreshold}.
+      Colors follow Okabe–Ito guidance: observed defects (#D55E00) are separated from heuristic warnings (#E69F00).
       SignalCheck inspects data without modifying the original CSV.
     </footer>
   </div>

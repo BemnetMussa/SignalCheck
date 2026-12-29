@@ -20,7 +20,7 @@ describe('generateHtmlReport', () => {
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('messy&lt;script&gt;.csv');
     expect(html).not.toContain('<script>');
-    expect(html).toContain('Flatlined segment(s) in acc_z');
+    expect(html).toContain('Constant/flatlined segment(s) in acc_z');
     expect(html).toContain('Missing time intervals (gaps)');
   });
 });
